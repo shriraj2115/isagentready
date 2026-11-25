@@ -1,0 +1,8 @@
+[
+  {"id":"footer-policy","html":"<footer><a href='/legal/privacy'>Privacy policy</a></footer>","expected":"success"},
+  {"id":"privacy-notice","html":"<a href='/legal/privacy'><span>Privacy</span> Notice</a>","expected":"success"},
+  {"id":"contact-is-unrelated","html":"<a href='/legal/privacy'>Contact us</a>","expected":"missing"},
+  {"id":"hidden-policy","html":"<div aria-hidden='true'><a href='/legal/privacy'>Privacy Policy</a></div>","expected":"missing"},
+  {"id":"wrong-privacy-target","html":"<a href='/privacy-settings'>Privacy policy</a>","expected":"mismatch"},
+  {"id":"competing-policies","html":"<a href='/legal/privacy'>Privacy policy</a><a href='/legacy/privacy'>Privacy notice</a>","expected":"ambiguous"}
+]

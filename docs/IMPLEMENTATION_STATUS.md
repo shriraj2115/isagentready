@@ -352,3 +352,12 @@ script-only, external, duplicate and ambiguous candidates. The mismatch count
 is a regression measure for this fixture set. It does not estimate performance
 on real sites or contribute to the readiness score. All ten labels matched
 and all 53 tests passed locally.
+
+## Controlled privacy policy discovery
+
+`node src/run-privacy-suite.js` evaluates six labeled fixtures for privacy
+policy link discovery. It shares the static traversal and suite format with
+the contact benchmark, with its own labels and expected destination.
+GitHub Actions runs both suites. All six privacy outcomes matched and all 54
+tests passed locally. The benchmark exercises controlled static discovery
+only and has no effect on the readiness score.

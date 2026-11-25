@@ -29,3 +29,5 @@ jobs:
           node src/compare-reports.js --fail-on-change test/fixtures/regression-baseline.json "$report_dir/current.json"
       - name: Verify controlled contact discovery cases
         run: node src/run-contact-suite.js
+      - name: Verify controlled privacy policy discovery cases
+        run: node src/run-privacy-suite.js

@@ -4,7 +4,7 @@ import { MAX_DOCUMENT_BYTES } from './static-evidence.js';
 const fixtureOrigin = 'https://fixture.invalid';
 
 /** Static agent baseline for controlled fixtures. Never navigates. */
-export function locateContactLink(html) {
+function locateLinks(html, labels) {
   if (typeof html !== 'string' || Buffer.byteLength(html) > MAX_DOCUMENT_BYTES) {
     throw new RangeError('Expected bounded HTML fixture');
   }
@@ -14,7 +14,7 @@ export function locateContactLink(html) {
     const { node, anchor } = pending.pop();
     if (!node) {
       const label = anchor.text.trim().replace(/\s+/g, ' ').toLowerCase();
-      if ((label === 'contact' || label === 'contact us') && anchor.href?.trim()) {
+      if (labels.has(label) && anchor.href?.trim()) {
         const target = URL.parse(anchor.href, fixtureOrigin);
         if (target?.origin === fixtureOrigin && !target.username && !target.password) {
           candidates.add(target.pathname + target.search);
@@ -38,9 +38,23 @@ export function locateContactLink(html) {
   return [...candidates];
 }
 
-export function verifyContactTask(html, expectedPath) {
-  const candidates = locateContactLink(html);
+const contactLabels = new Set(['contact', 'contact us']);
+const privacyLabels = new Set(['privacy policy', 'privacy notice']);
+
+export function locateContactLink(html) {
+  return locateLinks(html, contactLabels);
+}
+
+function verifyLinkTask(candidates, expectedPath) {
   if (!candidates.length) return 'missing';
   if (candidates.length > 1) return 'ambiguous';
   return candidates[0] === expectedPath ? 'success' : 'mismatch';
+}
+
+export function verifyContactTask(html, expectedPath) {
+  return verifyLinkTask(locateContactLink(html), expectedPath);
+}
+
+export function verifyPrivacyTask(html, expectedPath) {
+  return verifyLinkTask(locateLinks(html, privacyLabels), expectedPath);
 }

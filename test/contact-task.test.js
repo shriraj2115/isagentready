@@ -47,3 +47,14 @@ test('the controlled suite runs all labeled cases and reports deterministic resu
   assert.deepEqual(new Set(suite.results.map(({ actual }) => actual)),
     new Set(['success', 'mismatch', 'ambiguous', 'missing']));
 });
+
+test('the privacy suite independently verifies its controlled outcomes', () => {
+  const output = spawnSync(process.execPath, ['src/run-privacy-suite.js'], { encoding: 'utf8' });
+  assert.equal(output.status, 0, output.stderr);
+  const suite = JSON.parse(output.stdout);
+  assert.equal(suite.suite, 'controlled-privacy-discovery');
+  assert.equal(suite.total, 6);
+  assert.equal(suite.mismatches, 0);
+  assert.deepEqual(suite.results.map(({ actual }) => actual),
+    ['success', 'success', 'missing', 'missing', 'mismatch', 'ambiguous']);
+});
