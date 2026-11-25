@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { verifyPriceTask } from '../src/price-task.js';
+import { verifyPriceTask, verifyTextPriceTask } from '../src/price-task.js';
 
 const target = { price: 49, priceCurrency: 'USD' };
 
@@ -36,4 +36,17 @@ test('reads arrays and nested graph containers without treating unrelated offers
   }
   assert.equal(verifyPriceTask(script(product) + script(different), target), 'ambiguous');
   assert.equal(verifyPriceTask(script({ '@graph': [product, product] }), target), 'success');
+});
+
+test('compares static text and structured declarations independently', () => {
+  const run = spawnSync(process.execPath, ['src/run-price-profiles.js'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const { results, mismatches } = JSON.parse(run.stdout);
+  assert.equal(results.length, 6);
+  assert.equal(mismatches, 0);
+  assert.ok(results.some(({ text, structured }) => text === 'mismatch' && structured === 'success'));
+  assert.ok(results.some(({ text, structured }) => text === 'success' && structured === 'mismatch'));
+  assert.equal(verifyTextPriceTask('<template>USD 49</template><style>USD 49</style>', target), 'missing');
+  assert.throws(() => verifyTextPriceTask('', { price: -1, priceCurrency: 'USD' }), TypeError);
+  assert.throws(() => verifyTextPriceTask('x'.repeat(262145), target), RangeError);
 });

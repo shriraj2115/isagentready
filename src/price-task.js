@@ -55,6 +55,34 @@ export function verifyPriceTask(html, expected) {
     }
     for (const child of node.childNodes ?? []) nodes.push(child);
   }
+  return priceOutcome(prices, target);
+}
+
+function priceOutcome(prices, target) {
+  if (prices.size > 1) return 'ambiguous';
   if (!prices.size) return 'missing';
   return prices.has(target) ? 'success' : 'mismatch';
+}
+
+export function verifyTextPriceTask(html, expected) {
+  if (Buffer.byteLength(html) > MAX_DOCUMENT_BYTES) throw new RangeError('Expected bounded HTML fixture');
+  const target = offerKey({ ...expected, '@type': 'Offer' });
+  if (target === null) throw new TypeError('Invalid expected offer');
+
+  const root = parse(html).childNodes.find(({ tagName }) => tagName === 'html');
+  const body = root.childNodes.find(({ tagName }) => tagName === 'body');
+  const pending = body ? [body] : [];
+  const prices = new Set();
+  while (pending.length) {
+    const node = pending.pop();
+    if (['script', 'style', 'template'].includes(node.tagName) ||
+        node.attrs?.some(({ name }) => name === 'hidden')) continue;
+    if (node.nodeName === '#text') {
+      const match = /^([A-Z]{3})\s+(\d{1,12}(?:\.\d{1,6})?)$/.exec(node.value.trim());
+      if (match) prices.add(offerKey({ '@type': 'Offer', priceCurrency: match[1], price: match[2] }));
+      if (prices.size > 1) break;
+    }
+    for (const child of node.childNodes ?? []) pending.push(child);
+  }
+  return priceOutcome(prices, target);
 }

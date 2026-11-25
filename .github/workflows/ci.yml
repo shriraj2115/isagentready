@@ -35,3 +35,5 @@ jobs:
         run: node src/run-discovery-pairs.js
       - name: Verify controlled price discovery fixtures
         run: node src/run-price-suite.js
+      - name: Verify both price reference profiles
+        run: node src/run-price-profiles.js

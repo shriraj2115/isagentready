@@ -390,3 +390,13 @@ price/currency pairs cause an ambiguous result, including across script
 blocks, and equivalent duplicates still collapse. References and remote
 context expansion remain outside this narrow reference profile. All 58 tests
 passed locally.
+
+## Static text and structured price profiles
+
+`node src/run-price-profiles.js` evaluates six controlled pages with both
+reference profiles. The text profile recognizes an entire body text node of
+the form USD 49.00 and excludes hidden markup and inert content. It does not
+infer CSS visibility, merge text split by elements, or interpret localized
+price formats. Each profile is checked against the same fixture ground truth
+and produces its own outcome. All six pairs and all 59 tests passed locally.
+The profile suite is configured in CI and does not affect readiness scoring.
