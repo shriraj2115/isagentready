@@ -1,2 +1,17 @@
 # Status at handoff
 Design only. No source implementation, tests, repository inspection, deployment or billing performed by this handoff. No patent filed, verified benchmark, validated pricing, domain ownership or hosting capacity established. Repository visibility unverified. First action: inspect private repository and existing files, merge context without overwriting, establish threat model and implement milestone 1. Maintain dated entries with actual changes, test commands/results, known issues and decisions. Create additional detailed docs (API, data retention, ADRs, invention register, scoring changelog, protocol registry, unit economics) as implementation progresses.
+
+## 2026-11-25 — Scanner foundation
+
+GitHub confirmed private visibility. The remote was empty at clone time, and GitHub made the first pushed branch, `review/scanner-foundation`, the default. No S8N service inventory or hosting configuration was available in the repository.
+
+Implemented a bounded offline HTML evidence collector with two versioned presence checks and a DNS-hostname URL normalizer. Node's test runner and a pinned parse5 dependency keep this slice small. No document values are emitted as evidence. These checks perform no language-tag or title-quality validation and produce no ARI score.
+
+`npm test` passed all seven tests on Node 24.22.3. `npm audit --audit-level=high` reported zero vulnerabilities at implementation time.
+
+### Architecture validation and open requirements
+
+- [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) defines crawler policy and states that robots rules are not access authorization. Define scanner identity and behavior for unavailable policies, redirects and protected sites before wiring up fetch.
+- [Playwright network documentation](https://playwright.dev/docs/network) identifies service workers as a reason requests can be missing from routing interception. Browser isolation needs independent egress controls and worker-level negative tests before enablement.
+- URL normalization is preliminary. The fetch boundary still requires validation of all DNS results, connection pinning, redirect revalidation and total time, byte and request budgets. Evidence also needs document-decoding rules and acquisition provenance.
+- Reserve browser, persistence, report UI and scoring for later gated slices. Define report access and deletion, comparable reference scope, ambiguous applicability and the coverage threshold before producing scores. Hosting isolation and S8N service capacity remain unverified.

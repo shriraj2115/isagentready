@@ -1,0 +1,23 @@
+{
+  "name": "isagentready",
+  "version": "1.0.0",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shriraj2115/isagentready.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/shriraj2115/isagentready/issues"
+  },
+  "homepage": "https://github.com/shriraj2115/isagentready#readme",
+  "private": true,
+  "dependencies": {
+    "parse5": "8.1.1"
+  }
+}
