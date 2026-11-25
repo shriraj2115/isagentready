@@ -12,6 +12,27 @@ function offerKey(offer) {
   return `${offer.priceCurrency}:${Number(integer)}.${fraction.replace(/0+$/, '')}`;
 }
 
+function collectOffers(data, prices) {
+  const pending = [data];
+  while (pending.length) {
+    const node = pending.pop();
+    if (Array.isArray(node)) {
+      for (const item of node) pending.push(item);
+      continue;
+    }
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node['@graph'])) pending.push(node['@graph']);
+    if (node['@type'] !== 'Product') continue;
+    const offers = Array.isArray(node.offers) ? node.offers : [node.offers];
+    for (const offer of offers) {
+      const key = offerKey(offer);
+      if (key === null) continue;
+      prices.add(key);
+      if (prices.size > 1) return;
+    }
+  }
+}
+
 export function verifyPriceTask(html, expected) {
   if (Buffer.byteLength(html) > MAX_DOCUMENT_BYTES) throw new RangeError('Expected bounded HTML fixture');
   const target = offerKey({ ...expected, '@type': 'Offer' });
@@ -29,16 +50,11 @@ export function verifyPriceTask(html, expected) {
       } catch {
         continue;
       }
-      if (data?.['@type'] !== 'Product') continue;
-      const offers = Array.isArray(data.offers) ? data.offers : [data.offers];
-      for (const offer of offers) {
-        const key = offerKey(offer);
-        if (key !== null) prices.add(key);
-      }
+      collectOffers(data, prices);
+      if (prices.size > 1) return 'ambiguous';
     }
     for (const child of node.childNodes ?? []) nodes.push(child);
   }
-  if (prices.size > 1) return 'ambiguous';
   if (!prices.size) return 'missing';
   return prices.has(target) ? 'success' : 'mismatch';
 }

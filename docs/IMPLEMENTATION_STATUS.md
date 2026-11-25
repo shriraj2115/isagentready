@@ -381,3 +381,12 @@ conflicting valid values as ambiguous. It does not interpret expanded JSON-LD,
 query remote contexts, or compare against displayed prices. The task runs in
 CI independently from readiness scoring. All six labels matched and all 57
 tests passed locally.
+
+## Price discovery in JSON-LD containers
+
+The price benchmark now inspects Product declarations inside JSON-LD arrays
+and nested array-valued graph containers. Traversal is iterative. Distinct
+price/currency pairs cause an ambiguous result, including across script
+blocks, and equivalent duplicates still collapse. References and remote
+context expansion remain outside this narrow reference profile. All 58 tests
+passed locally.

@@ -23,3 +23,17 @@ test('price baseline rejects invalid expected values and ignores inert or malfor
   assert.throws(() => verifyPriceTask('', { price: -1, priceCurrency: 'USD' }), TypeError);
   assert.throws(() => verifyPriceTask('x'.repeat(262145), target), RangeError);
 });
+
+test('reads arrays and nested graph containers without treating unrelated offers as products', () => {
+  const script = (value) => `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
+  const offer = { '@type': 'Offer', ...target };
+  const product = { '@type': 'Product', offers: offer };
+  assert.equal(verifyPriceTask(script([offer, { '@graph': [{ '@graph': [product] }] }]), target), 'success');
+  assert.equal(verifyPriceTask(script([null, 1, offer, { unrelated: product }]), target), 'missing');
+  const different = { ...product, offers: { ...offer, priceCurrency: 'EUR' } };
+  for (const products of [[product, different], [different, product]]) {
+    assert.equal(verifyPriceTask(script({ '@graph': products }), target), 'ambiguous');
+  }
+  assert.equal(verifyPriceTask(script(product) + script(different), target), 'ambiguous');
+  assert.equal(verifyPriceTask(script({ '@graph': [product, product] }), target), 'success');
+});
