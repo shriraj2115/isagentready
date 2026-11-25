@@ -141,3 +141,12 @@ tests passed. Node's coverage runner reported 97.65% line and 94.15% branch
 coverage overall, with 100% line and 96.92% branch coverage in the HTTP
 transport. Redirect and DNS behavior use mocks. Socket-level representation
 tests use an actual local server. Independent egress verification is pending.
+
+## Repeatable scanner checks
+
+Added `npm run test:coverage` with project-wide floors of 95% line and 90%
+branch coverage, chosen below the current baseline. GitHub Actions runs the
+same check on push and pull requests using Node 24 and the npm lockfile.
+The workflow uses pinned actions and read-only repository permissions.
+A clean `npm ci --ignore-scripts` and the coverage command passed locally
+with 35 tests, 97.65% line coverage and 94.15% branch coverage.
