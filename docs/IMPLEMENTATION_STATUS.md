@@ -311,3 +311,11 @@ and uses the same rule comparison as the CLI. Operators choose comparable
 captures. The HTTP integration test scans a fixture twice with a title change,
 restarts the service, renders the regression, and checks invalid and missing
 report IDs. All 48 tests and the coverage gate passed locally.
+
+## Download local reports
+
+Saved report pages link to a JSON attachment. The service uses the same
+bounded report reader and validated ID for display and export. A process
+test verifies the download after restart, its filename and private cache
+policy, equality with the stored report, and rejection of unrelated files.
+All 48 tests and the coverage gate passed locally.

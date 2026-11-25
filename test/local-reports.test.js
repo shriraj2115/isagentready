@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -87,7 +87,16 @@ test('local service scans, persists and reopens a report across a restart', { ti
   const report = await fetch(new URL(location, restarted.url));
   assert.equal(report.status, 200);
   assert.equal(report.headers.get('cache-control'), 'no-store');
-  assert.match(await report.text(), /Score: 100 · Coverage: 100%/);
+  const reportHtml = await report.text();
+  assert.match(reportHtml, /Score: 100 · Coverage: 100%/);
+  assert.ok(reportHtml.includes(`href="${location}.json"`));
+  const download = await fetch(new URL(location + '.json', restarted.url));
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-type'), /^application\/json/);
+  assert.equal(download.headers.get('content-disposition'), `attachment; filename="isagentready-${ids[0]}.json"`);
+  assert.equal(download.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await download.json(), JSON.parse(await readFile(join(directory, ids[0] + '.json'), 'utf8')));
+  assert.equal((await fetch(new URL('/reports/notes.json', restarted.url))).status, 404);
   assert.equal((await fetch(new URL('/reports/00000000-0000-0000-0000-000000000000', restarted.url))).status, 404);
   assert.equal((await fetch(new URL('/reports/unrecognized', restarted.url))).status, 404);
 });

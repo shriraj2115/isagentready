@@ -2,7 +2,7 @@ import { assessStaticFindings } from './static-assessment.js';
 import { escapeHtml, reportPage } from './report-html.js';
 import { summarizeFindings } from './finding-summary.js';
 
-export function renderReport(report) {
+export function renderReport(report, { downloadUrl } = {}) {
   const scopes = new Map([
     ['offline-static-html', 'Local HTML file'],
     ['single-http-document', 'Single HTTP document'],
@@ -29,6 +29,7 @@ export function renderReport(report) {
 <p>Based on six static HTML checks. Rendered behavior and agent tasks are outside this scope.</p>
 </section>` : '';
   return reportPage('IsAgentReady report', `<h1>IsAgentReady report</h1>
+${downloadUrl ? `<p><a href="${escapeHtml(downloadUrl)}">Download JSON report</a></p>` : ''}
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
 ${assessmentSection}
 <ul aria-label="Finding summary">

@@ -88,10 +88,15 @@ export function createLocalReportServer({ fixture, directory }) {
         return send(200, comparisonHtml(compareReports(before, after)), 'text/html');
       }
       const path = request.url.startsWith('/reports/') ? request.url.slice('/reports/'.length) : '';
-      const id = reportFile.exec(path + '.json')?.[1];
+      const download = path.endsWith('.json');
+      const id = reportFile.exec(download ? path : path + '.json')?.[1];
       if (request.method !== 'GET' || !id) return send(404, 'Report not found.');
       const report = await loadReport(directory, id);
-      return send(200, renderReport(report), 'text/html');
+      if (download) {
+        response.setHeader('content-disposition', `attachment; filename="isagentready-${id}.json"`);
+        return send(200, JSON.stringify(report, null, 2) + '\n', 'application/json');
+      }
+      return send(200, renderReport(report, { downloadUrl: `/reports/${id}.json` }), 'text/html');
     } catch (error) {
       return send(error.code === 'ENOENT' && request.method === 'GET' ? 404 : 500,
         'Report operation failed.');
