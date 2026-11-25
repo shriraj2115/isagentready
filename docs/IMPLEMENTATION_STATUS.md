@@ -447,3 +447,13 @@ values does not affect the fingerprint, but case order, property order and
 fixture content can. The fingerprint identifies inputs and does not attest
 to the verifier version or authenticate the run. All five suites and 62
 tests passed locally.
+
+## Compare saved benchmark runs
+
+Run `node src/compare-benchmarks.js before.json after.json` on saved output
+from `npm run --silent benchmark`. The command identifies added or removed
+suites, version and input changes, and unavailable results. For suites with
+matching versions and fingerprints it reports the IDs of changed cases and
+pairs. Matching fingerprints establish fixture comparability, not run
+authenticity. The command is informational and returns success for a valid
+comparison. All 63 tests and the coverage gate passed locally.

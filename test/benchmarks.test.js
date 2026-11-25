@@ -69,3 +69,39 @@ test('fixture fingerprints change with markup, labels or task ground truth', () 
     { ...input, target: 'EUR 49' },
   ]) assert.notEqual(benchmarkFingerprint(changed), fingerprint);
 });
+
+test('compares saved runs only under equal inputs and suite versions', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iar-bench-diff-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const before = join(directory, 'before.json');
+  const after = join(directory, 'after.json');
+  const run = spawnSync(process.execPath, ['src/run-benchmarks.js'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  await writeFile(before, run.stdout);
+  const changed = JSON.parse(run.stdout);
+  changed.suites[1].report.inputSha256 = '0'.repeat(64);
+  changed.suites[2].report.version++;
+  changed.suites[3].status = 'execution-error';
+  const profile = changed.suites[4].report;
+  profile.results[0].text = 'mismatch';
+  profile.pairedResults[0].transition = 'regression';
+  changed.suites.push({ id: 'new-suite', status: 'execution-error' });
+  await writeFile(after, JSON.stringify(changed));
+
+  const compare = (...args) => spawnSync(process.execPath, ['src/compare-benchmarks.js', ...args],
+    { encoding: 'utf8', timeout: 5000 });
+  const result = compare(before, after);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).suites, [
+    { id: 'contact', status: 'unchanged', cases: [], pairs: [] },
+    { id: 'discovery-pairs', status: 'version-change' },
+    { id: 'new-suite', status: 'suite-set-change' },
+    { id: 'price', status: 'unavailable' },
+    { id: 'price-profiles', status: 'result-change', cases: [profile.results[0].id], pairs: [profile.pairedResults[0].id] },
+    { id: 'privacy', status: 'input-change' },
+  ]);
+  changed.suites.push(changed.suites[0]);
+  await writeFile(after, JSON.stringify(changed));
+  assert.equal(compare(before, after).status, 1);
+  assert.equal(compare().status, 1);
+});
