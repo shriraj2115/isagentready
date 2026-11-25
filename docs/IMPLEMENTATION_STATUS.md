@@ -292,3 +292,13 @@ The approximate 30% checkpoint refers to the implemented static acquisition
 and reporting foundation plus local report service and provisional assessment.
 It is a milestone estimate. The roadmap does not define weighted completion
 percentages, and this checkpoint does not establish production readiness.
+
+## Local report history
+
+The local scanner home page links to the 20 most recently saved report files.
+It displays their file modification times in UTC, lists the newest first, and
+filters out unrelated filenames. It reads history from disk, so links remain
+available when the scanner restarts with the same report directory. This is
+local filesystem history for a trusted operator. The process test verifies
+the empty state, saving and reopening, restart, ordering and the 20-item cap.
+All 48 tests and the coverage gate passed locally.

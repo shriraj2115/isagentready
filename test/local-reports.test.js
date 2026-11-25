@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -31,7 +31,9 @@ test('local service scans, persists and reopens a report across a restart', { ti
   const first = await start();
   const home = await fetch(first.url);
   assert.equal(home.status, 200);
-  assert.match(await home.text(), /Scan fixture/);
+  const emptyPage = await home.text();
+  assert.match(emptyPage, /Scan fixture/);
+  assert.match(emptyPage, /No saved reports yet/);
   assert.equal((await fetch(new URL('/reports', first.url), {
     method: 'POST', headers: { origin: 'https://outside.invalid' },
   })).status, 403);
@@ -46,7 +48,22 @@ test('local service scans, persists and reopens a report across a restart', { ti
   assert.deepEqual(await readdir(directory), [location.split('/').at(-1) + '.json']);
   await first.stop();
 
+  await writeFile(join(directory, 'notes.json'), '{}');
+  const oldReportIds = Array.from({ length: 20 }, (_, index) =>
+    `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`);
+  for (const [index, id] of oldReportIds.entries()) {
+    const path = join(directory, id + '.json');
+    await writeFile(path, '{}');
+    await utimes(path, index + 1, index + 1);
+  }
   const restarted = await start();
+  const history = await (await fetch(restarted.url)).text();
+  assert.match(history, /Recent reports/);
+  assert.ok(history.includes(`href="${location}"`));
+  assert.equal([...history.matchAll(/href="\/reports\//g)].length, 20);
+  assert.ok(history.indexOf(location) < history.indexOf(oldReportIds.at(-1)));
+  assert.ok(!history.includes(oldReportIds[0]));
+  assert.doesNotMatch(history, /notes\.json|No saved reports yet/);
   const report = await fetch(new URL(location, restarted.url));
   assert.equal(report.status, 200);
   assert.equal(report.headers.get('cache-control'), 'no-store');

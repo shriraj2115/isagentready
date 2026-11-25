@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { opendir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { scanFixture } from './controlled-fixture.js';
@@ -6,9 +7,33 @@ import { readBoundedFile, saveReport } from './report-file.js';
 import { reportPage } from './report-html.js';
 import { renderReport } from './render-report.js';
 
-const index = reportPage('IsAgentReady local scanner', `<h1>IsAgentReady local scanner</h1>
+const reportFile = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.json$/;
+
+async function renderIndex(directory) {
+  const recent = [];
+  for await (const entry of await opendir(directory)) {
+    const id = reportFile.exec(entry.name)?.[1];
+    if (!id || !entry.isFile()) continue;
+    const info = await stat(join(directory, entry.name)).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (!info) continue;
+    recent.push({ id, saved: info.mtimeMs });
+    recent.sort((left, right) => right.saved - left.saved || left.id.localeCompare(right.id));
+    if (recent.length > 20) recent.pop();
+  }
+  const items = recent.map(({ id, saved }) => {
+    const timestamp = new Date(saved).toISOString();
+    return `<li><a href="/reports/${id}">Report ${id.slice(0, 8)}</a> <time datetime="${timestamp}">${timestamp}</time></li>`;
+  });
+  const history = items.length ? `<ul>${items.join('')}</ul>` : '<p>No saved reports yet.</p>';
+  return reportPage('IsAgentReady local scanner', `<h1>IsAgentReady local scanner</h1>
 <p>Scan the HTML fixture configured by the operator.</p>
-<form method="post" action="/reports"><button>Scan fixture</button></form>`, { formAction: "'self'" });
+<form method="post" action="/reports"><button>Scan fixture</button></form>
+<section aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}</section>`,
+  { formAction: "'self'" });
+}
 
 export function createLocalReportServer({ fixture, directory }) {
   let scanning = false;
@@ -22,9 +47,11 @@ export function createLocalReportServer({ fixture, directory }) {
       response.writeHead(status, { 'content-type': type + '; charset=utf-8' }).end(content);
     };
     if (request.headers.host !== host) return send(421, 'Use the local scanner address.');
-    if (request.method === 'GET' && request.url === '/') return send(200, index, 'text/html');
 
     try {
+      if (request.method === 'GET' && request.url === '/') {
+        return send(200, await renderIndex(directory), 'text/html');
+      }
       if (request.method === 'POST' && request.url === '/reports') {
         if (request.headers.origin !== `http://${host}`) return send(403, 'Request origin denied.');
         if (scanning) return send(429, 'A fixture scan is already in progress.');
@@ -38,7 +65,8 @@ export function createLocalReportServer({ fixture, directory }) {
           scanning = false;
         }
       }
-      const id = /^\/reports\/([a-f0-9-]{36})$/.exec(request.url)?.[1];
+      const path = request.url.startsWith('/reports/') ? request.url.slice('/reports/'.length) : '';
+      const id = reportFile.exec(path + '.json')?.[1];
       if (request.method !== 'GET' || !id) return send(404, 'Report not found.');
       const bytes = await readBoundedFile(join(directory, id + '.json'), 256 * 1024);
       const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
