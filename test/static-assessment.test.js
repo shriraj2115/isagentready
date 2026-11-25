@@ -19,3 +19,24 @@ test('scores only applicable checks under the static foundation methodology', ()
   for (const entries of invalid) assert.equal(assessStaticFindings(entries).score, null);
   assert.deepEqual(assessStaticFindings([...findings, { id: 'unknown', status: 'pass' }]), assessment);
 });
+
+test('applies the score and coverage formula across all supported status combinations', () => {
+  const { findings } = buildStaticReport(Buffer.from(''));
+  const statuses = ['pass', 'fail', 'not-applicable'];
+  for (let index = 0; index < statuses.length ** findings.length; index++) {
+    let combination = index;
+    const entries = findings.map((finding) => {
+      const status = statuses[combination % statuses.length];
+      combination = Math.floor(combination / statuses.length);
+      return { ...finding, status };
+    });
+    const excluded = entries.filter(({ id, status }) =>
+      (id === 'canonical-declaration' || id === 'json-ld-syntax') && status === 'not-applicable').length;
+    const applicable = entries.length - excluded;
+    const evaluated = entries.filter(({ status }) => status !== 'not-applicable').length;
+    const passed = entries.filter(({ status }) => status === 'pass').length;
+    const assessment = assessStaticFindings(entries);
+    assert.equal(assessment.coveragePercent, Math.round(evaluated * 100 / applicable));
+    assert.equal(assessment.score, evaluated === applicable ? Math.round(passed * 100 / applicable) : null);
+  }
+});

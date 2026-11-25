@@ -267,3 +267,28 @@ or unevaluated applicable evidence withholds the score. The current threshold
 is 100% applicable coverage. This is provisional and uncalibrated. It measures
 neither agent tasks nor rendered behavior. Older reports still render. All 46
 tests passed, with 98.51% line and 96.80% branch coverage.
+
+## Local scan-to-report service
+
+Run `node src/serve-fixture.js test/fixtures/regression-baseline.html reports`
+and open the printed loopback address. Submit the fixture scan form and keep
+the resulting report path. Starting the process again with the same directory
+makes that path available under the newly printed address. Reports are stored
+as owner-only JSON files on POSIX. This service assumes a trusted local
+operator and filesystem. It binds to IPv4 loopback, checks the Host header and
+requires a same-origin POST. The target is the operator-configured HTML
+fixture. Public URL input, authentication and production persistence are
+separate roadmap requirements.
+
+The process-level test verifies the form endpoint, cross-origin rejection,
+real controlled HTTP acquisition, stored report, HTTP redirect, rendered score
+and report retrieval after restart. The scoring matrix covers all 729
+combinations of pass, fail and not-applicable across the six fixed rules.
+The 48-test coverage gate passed. Network namespace creation with unshare
+was unavailable in this environment. Independent worker egress isolation and
+rendered browser capture remain unverified.
+
+The approximate 30% checkpoint refers to the implemented static acquisition
+and reporting foundation plus local report service and provisional assessment.
+It is a milestone estimate. The roadmap does not define weighted completion
+percentages, and this checkpoint does not establish production readiness.
