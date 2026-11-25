@@ -29,3 +29,19 @@ Run `node src/inspect-file.js test/fixtures/static-page.html` after installing d
 ## Socket-level static report verification
 
 Added a shared report builder and exercised it with a controlled loopback HTTP server over a real pinned socket. The test verifies Host preservation, report scope and findings, body limits and cancellation of a stalled response. The local file command uses the same UTF-8 decoding and report construction. All 15 tests passed. Public and browser scanning remain gated on independent egress isolation and crawler policy.
+
+## Local report storage and viewer
+
+After installing dependencies, save the controlled fixture's report with
+`node src/inspect-file.js test/fixtures/static-page.html report.json`. The
+destination must be new. Reports are created with owner-only permissions on
+POSIX and published using an atomic hard link on a supporting filesystem.
+
+Generate a standalone browser-readable report with
+`node src/view-report.js report.json > report.html` and open the HTML locally.
+The viewer escapes finding fields and uses no scripts or external resources.
+The offline JSON stdout interface remains available without an output argument.
+
+`npm test` passed all 16 tests, including save/reopen, overwrite protection,
+malformed JSON rejection and escaping. This slice uses local files. Database-backed
+reports, access control, and the authorized URL-to-report service remain pending.

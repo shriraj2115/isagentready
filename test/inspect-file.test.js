@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -29,4 +29,36 @@ test('rejects excessive input and invalid UTF-8 without producing a report', (t)
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
   }
+});
+
+test('saves and reopens a report and preserves an existing destination', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'isagentready-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const destination = join(directory, 'report.json');
+  const save = () => spawnSync(process.execPath, [
+    'src/inspect-file.js', 'test/fixtures/static-page.html', destination,
+  ], { encoding: 'utf8' });
+  const first = save();
+  assert.equal(first.status, 0, first.stderr);
+  const original = readFileSync(destination, 'utf8');
+  assert.equal(save().status, 1);
+  assert.equal(readFileSync(destination, 'utf8'), original);
+
+  const view = () => spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
+  const rendered = view();
+  assert.equal(rendered.status, 0, rendered.stderr);
+  assert.match(rendered.stdout, /document-language/);
+
+  const report = JSON.parse(original);
+  report.findings[0].remediation = '<script>alert(1)</script>';
+  writeFileSync(destination, JSON.stringify(report));
+  const escaped = view();
+  assert.equal(escaped.status, 0, escaped.stderr);
+  assert.match(escaped.stdout, /&lt;script&gt;/);
+  assert.doesNotMatch(escaped.stdout, /<script>/);
+
+  writeFileSync(destination, '{');
+  const malformed = view();
+  assert.equal(malformed.status, 1);
+  assert.equal(malformed.stdout, '');
 });
