@@ -58,3 +58,14 @@ internally. The viewer identifies fixture-derived evidence.
 All 17 tests passed, including the command-to-report workflow with one passing
 and one failing rule. User-supplied URL acquisition, independent worker egress
 isolation, browser capture and an ARI score remain outside this slice.
+
+## Component verification and transport efficiency
+
+The HTTP reader now rejects oversized declared bodies immediately after headers
+while retaining the streaming byte limit for chunked responses. The real-socket
+fixture covers both cases, including a server that sends only oversized headers.
+
+Targeted tests cover report scope and provenance, strict UTF-8 decoding, bounded
+file reads, concurrent report saves, cleanup and POSIX file permissions.
+`node --test test/report-file.test.js test/static-report.test.js test/http-socket.test.js`
+passed all 4 targeted tests. The full `npm test` suite passed all 20 tests.

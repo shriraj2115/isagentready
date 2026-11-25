@@ -14,9 +14,17 @@ test('reads and bounds a controlled document over a real pinned socket', async (
       response.write('<html>');
       return;
     }
-    response.end(request.url === '/large'
-      ? Buffer.alloc(MAX_DOCUMENT_BYTES + 1)
-      : '<html lang="en"><title>Controlled fixture</title>');
+    if (request.url === '/declared-large') {
+      response.setHeader('content-length', MAX_DOCUMENT_BYTES + 1);
+      response.flushHeaders();
+      return;
+    }
+    if (request.url === '/large') {
+      response.write(Buffer.alloc(MAX_DOCUMENT_BYTES));
+      response.end('x');
+      return;
+    }
+    response.end('<html lang="en"><title>Controlled fixture</title>');
   });
   server.listen(0, '127.0.0.1');
   t.after(() => {
@@ -33,5 +41,6 @@ test('reads and bounds a controlled document over a real pinned socket', async (
   assert.equal(report.source, base + '/');
   assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass']);
   await assert.rejects(read('/large'), /byte limit/);
+  await assert.rejects(read('/declared-large'), /byte limit/);
   await assert.rejects(read('/stall', AbortSignal.timeout(150)), /abort/i);
 });

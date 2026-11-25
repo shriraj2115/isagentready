@@ -86,6 +86,9 @@ export function requestDocument(url, pinned, signal) {
             (headers['content-encoding'] && headers['content-encoding'] !== 'identity')) {
           throw new Error('Unsupported response representation');
         }
+        if (Number(headers['content-length']) > MAX_DOCUMENT_BYTES) {
+          throw new Error('Document byte limit exceeded');
+        }
         const chunks = [];
         let bytes = 0;
         for await (const chunk of response) {
