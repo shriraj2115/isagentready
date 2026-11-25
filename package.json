@@ -18,6 +18,7 @@
   "homepage": "https://github.com/shriraj2115/isagentready#readme",
   "private": true,
   "dependencies": {
+    "ipaddr.js": "2.5.0",
     "parse5": "8.1.1"
   }
 }

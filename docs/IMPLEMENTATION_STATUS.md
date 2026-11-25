@@ -15,3 +15,9 @@ Implemented a bounded offline HTML evidence collector with two versioned presenc
 - [Playwright network documentation](https://playwright.dev/docs/network) identifies service workers as a reason requests can be missing from routing interception. Browser isolation needs independent egress controls and worker-level negative tests before enablement.
 - URL normalization is preliminary. The fetch boundary still requires validation of all DNS results, connection pinning, redirect revalidation and total time, byte and request budgets. Evidence also needs document-decoding rules and acquisition provenance.
 - Reserve browser, persistence, report UI and scoring for later gated slices. Define report access and deletion, comparable reference scope, ambiguous applicability and the coverage threshold before producing scores. Hosting isolation and S8N service capacity remain unverified.
+
+## HTTP transport foundation
+
+Implemented a GET-only HTML worker primitive with address classification, all-answer DNS validation, pinned connections, affirmative crawler policy per hop, same-origin redirects and time, header and body limits. Its DNS and transport tests use controlled mocks. `npm test` passed 12 tests and the dependency audit reported zero vulnerabilities.
+
+Public operation still requires a production crawler policy, isolated egress and socket-level integration tests. No public scan entry point calls this primitive.
