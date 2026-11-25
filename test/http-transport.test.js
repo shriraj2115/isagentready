@@ -87,3 +87,40 @@ test('loads robots through pinned transport and stops before a blocked redirect 
   await assert.rejects(fetchCrawlerDocument('https://example.com/start'), /policy declined/);
   assert.deepEqual(paths, ['/robots.txt', '/start']);
 });
+
+test('caps request count for a same-origin redirect loop', async (t) => {
+  t.mock.method(dns, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+  const request = t.mock.method(https, 'request', (_url, _options, onResponse) => {
+    const outgoing = new EventEmitter();
+    outgoing.end = () => {
+      const response = Readable.from([]);
+      response.statusCode = 308;
+      response.headers = { location: '/loop' };
+      onResponse(response);
+    };
+    return outgoing;
+  });
+  await assert.rejects(fetchBoundedDocument('https://example.com/loop', {
+    authorize: async () => true,
+  }), /Redirect limit exceeded/);
+  assert.equal(request.mock.callCount(), 4);
+});
+
+test('declines cross-origin redirects before resolving the destination', async (t) => {
+  const lookup = t.mock.method(dns, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+  const request = t.mock.method(https, 'request', (_url, _options, onResponse) => {
+    const outgoing = new EventEmitter();
+    outgoing.end = () => {
+      const response = Readable.from([]);
+      response.statusCode = 302;
+      response.headers = { location: 'https://other.com/' };
+      onResponse(response);
+    };
+    return outgoing;
+  });
+  await assert.rejects(fetchBoundedDocument('https://example.com/', {
+    authorize: async () => true,
+  }), /Cross-origin redirect declined/);
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(request.mock.callCount(), 1);
+});

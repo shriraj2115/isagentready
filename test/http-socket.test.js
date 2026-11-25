@@ -10,6 +10,12 @@ test('reads and bounds a controlled document over a real pinned socket', async (
   const server = http.createServer((request, response) => {
     assert.equal(request.headers.host, `fixture.invalid:${server.address().port}`);
     response.setHeader('content-type', 'text/html');
+    if (request.url === '/compressed' || request.url === '/wrong-type') {
+      if (request.url === '/compressed') response.setHeader('content-encoding', 'gzip');
+      else response.setHeader('content-type', 'application/json');
+      response.flushHeaders();
+      return;
+    }
     if (request.url === '/stall') {
       response.write('<html>');
       return;
@@ -42,5 +48,7 @@ test('reads and bounds a controlled document over a real pinned socket', async (
   assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass', 'fail', 'not-applicable']);
   await assert.rejects(read('/large'), /byte limit/);
   await assert.rejects(read('/declared-large'), /byte limit/);
+  await assert.rejects(read('/compressed'), /Unsupported response representation/);
+  await assert.rejects(read('/wrong-type'), /Unsupported response representation/);
   await assert.rejects(read('/stall', AbortSignal.timeout(150)), /abort/i);
 });

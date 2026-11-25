@@ -131,3 +131,13 @@ This covers the implemented scanner and report workflow. The worker's
 external acquisition still uses mocked DNS and HTTPS in tests. Network
 isolation, browser capture, scoring and the commercial workflows require
 their own integration and end-to-end verification as they are implemented.
+
+## HTTP transport regression coverage
+
+Added controlled tests for same-origin redirect loops, refusal to resolve a
+cross-origin redirect target, and early rejection of compressed and non-HTML
+responses on a real loopback socket. Nine targeted tests and all 35 full-suite
+tests passed. Node's coverage runner reported 97.65% line and 94.15% branch
+coverage overall, with 100% line and 96.92% branch coverage in the HTTP
+transport. Redirect and DNS behavior use mocks. Socket-level representation
+tests use an actual local server. Independent egress verification is pending.
