@@ -27,13 +27,5 @@ jobs:
           trap 'rm -rf "$report_dir"' EXIT
           node src/inspect-file.js test/fixtures/regression-baseline.html "$report_dir/current.json"
           node src/compare-reports.js --fail-on-change test/fixtures/regression-baseline.json "$report_dir/current.json"
-      - name: Verify controlled contact discovery cases
-        run: node src/run-contact-suite.js
-      - name: Verify controlled privacy policy discovery cases
-        run: node src/run-privacy-suite.js
-      - name: Verify paired discovery fixtures
-        run: node src/run-discovery-pairs.js
-      - name: Verify controlled price discovery fixtures
-        run: node src/run-price-suite.js
-      - name: Verify both price reference profiles
-        run: node src/run-price-profiles.js
+      - name: Run controlled AgentBench suites
+        run: npm run --silent benchmark

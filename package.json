@@ -6,7 +6,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=90"
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=90",
+    "benchmark": "node src/run-benchmarks.js"
   },
   "repository": {
     "type": "git",

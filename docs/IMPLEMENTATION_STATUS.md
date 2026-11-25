@@ -419,3 +419,12 @@ correctness gain, other outcome changes and unchanged results. The suite
 reuses previously evaluated fixtures and runs in the existing CI step.
 All six pairs and all 59 tests passed locally. This verifies controlled
 outcome classification and does not establish performance on live sites.
+
+## Unified controlled benchmark run
+
+`npm run --silent benchmark` runs the five controlled suites and emits one
+versioned JSON report with each suite's details. Exit status 2 indicates a
+fixture mismatch and exit status 1 an execution error, which takes precedence.
+The same command runs in GitHub Actions. Each suite has a time and output
+limit. All five suites and 61 tests passed locally. The aggregate includes
+controlled fixture results only.
