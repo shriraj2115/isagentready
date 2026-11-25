@@ -94,3 +94,15 @@ loopback socket tests continue to verify streaming limits and cancellation.
 All 10 targeted policy/transport tests and 25 full-suite tests passed. The worker
 function has no public entry point. Independent worker egress isolation remains
 a release requirement.
+
+## Worker acquisition and report boundary
+
+Added an internal worker function that checks crawler policy, acquires one
+bounded document, and builds a static evidence report. It stores the final
+origin only, omitting URL paths and query values. Node's MIME parser rejects
+explicit non-UTF-8 charsets at the worker boundary. When the header specifies no
+charset, strict UTF-8 decoding applies. HTML encoding sniffing is pending.
+
+Four worker tests cover acquisition sequence, provenance minimization, encoding
+and cancellation using mocked DNS and HTTPS. All 29 full-suite tests passed.
+Public exposure continues to require independently verified egress controls.
