@@ -106,3 +106,12 @@ charset, strict UTF-8 decoding applies. HTML encoding sniffing is pending.
 Four worker tests cover acquisition sequence, provenance minimization, encoding
 and cancellation using mocked DNS and HTTPS. All 29 full-suite tests passed.
 Public exposure continues to require independently verified egress controls.
+
+## Static page metadata rules
+
+Added versioned checks for a nonempty, unique meta description and canonical
+link declaration, inspecting the parsed document head once. Duplicate metadata
+is reported explicitly. A missing optional canonical link is marked not
+applicable. Findings retain locators and observations only. The canonical check
+measures declaration presence and uniqueness. Target validity and availability
+remain unevaluated. All 6 static evidence tests and 31 full-suite tests passed.

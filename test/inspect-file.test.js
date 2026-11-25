@@ -15,7 +15,7 @@ test('generates an offline evidence report from a controlled HTML fixture', () =
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.scope, 'offline-static-html');
-  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass', 'fail', 'not-applicable']);
   assert.equal(result.stdout.includes('Fixture title'), false);
 });
 
@@ -77,7 +77,7 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   assert.equal(report.scope, 'single-http-document');
   assert.equal(report.controlledFixture, true);
   assert.match(report.source, /^http:\/\/127\.0\.0\.1:\d+\/fixture$/);
-  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass', 'fail', 'not-applicable']);
 
   const view = spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
   assert.equal(view.status, 0, view.stderr);

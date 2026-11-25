@@ -30,7 +30,7 @@ test('builds findings after robots evaluation and stores only the final origin',
   assert.deepEqual(paths, ['/robots.txt', '/private-path']);
   assert.equal(report.scope, 'single-http-document');
   assert.equal(report.source, 'https://example.com');
-  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass', 'fail', 'not-applicable']);
   assert.doesNotMatch(JSON.stringify(report), /private-path|secret|Private title/);
 });
 

@@ -39,7 +39,7 @@ test('reads and bounds a controlled document over a real pinned socket', async (
   const response = await read('/');
   const report = buildStaticReport(response.body, { source: response.url });
   assert.equal(report.source, base + '/');
-  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass', 'fail', 'not-applicable']);
   await assert.rejects(read('/large'), /byte limit/);
   await assert.rejects(read('/declared-large'), /byte limit/);
   await assert.rejects(read('/stall', AbortSignal.timeout(150)), /abort/i);
