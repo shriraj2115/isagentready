@@ -1,3 +1,4 @@
+import { summarizeFindings } from './finding-summary.js';
 import { readBoundedFile } from './report-file.js';
 
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -11,18 +12,16 @@ function render(report) {
   if (report?.schemaVersion !== 1 || !scopes.has(report.scope) || !Array.isArray(report.findings)) {
     throw new Error('Unsupported report format');
   }
-  const counts = new Map([['pass', 0], ['fail', 0], ['not-applicable', 0]]);
   const findings = report.findings.map((finding) => {
     const fields = [finding?.id, finding?.status, finding?.evidence?.locator, finding?.remediation];
     if (!fields.every((field) => typeof field === 'string')) throw new Error('Invalid finding');
-    if (!counts.has(finding.status)) throw new Error('Unsupported finding status');
-    counts.set(finding.status, counts.get(finding.status) + 1);
     const [id, status, locator, remediation] = fields.map(escape);
     const observation = finding.evidence.observation;
     if (observation !== undefined && typeof observation !== 'string') throw new Error('Invalid observation');
     const detail = observation ? `<p>Observation: ${escape(observation)}</p>` : '';
     return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}<p>${remediation}</p></article>`;
   });
+  const counts = summarizeFindings(report.findings);
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -39,9 +38,9 @@ h2 { margin: 0; font-size: 1.125rem; }
 <h1>IsAgentReady report</h1>
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
 <ul aria-label="Finding summary">
-<li>Passed: ${counts.get('pass')}</li>
-<li>Failed: ${counts.get('fail')}</li>
-<li>Not applicable: ${counts.get('not-applicable')}</li>
+<li>Passed: ${counts['pass']}</li>
+<li>Failed: ${counts['fail']}</li>
+<li>Not applicable: ${counts['not-applicable']}</li>
 </ul>
 ${findings.join('\n')}
 </main>

@@ -159,3 +159,11 @@ totals reconcile. The controlled HTTP-to-report test verifies the actual HTML
 summary. Five targeted tests and all 35 full-suite tests passed. The coverage
 gate measured 97.69% line and 94.15% branch coverage. These are finding counts.
 The Agent Readiness Index remains pending.
+
+## Machine-readable finding counts
+
+Version 1 JSON reports now include an additive version 1 summary with pass,
+fail and not-applicable counts. Both report generation and HTML rendering
+use the same counting function. The viewer derives counts from findings so
+older reports without a summary still render. Eight targeted tests and all
+36 full-suite tests passed, with 97.78% line and 94.86% branch coverage.

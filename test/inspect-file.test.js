@@ -50,6 +50,11 @@ test('saves and reopens a report and preserves an existing destination', (t) => 
   assert.match(rendered.stdout, /document-language/);
 
   const report = JSON.parse(original);
+  delete report.summary;
+  writeFileSync(destination, JSON.stringify(report));
+  const legacy = view();
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.match(legacy.stdout, /<li>Passed: 2<\/li>/);
   report.findings[0].remediation = '<script>alert(1)</script>';
   writeFileSync(destination, JSON.stringify(report));
   const escaped = view();
@@ -76,6 +81,7 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   const report = JSON.parse(readFileSync(destination, 'utf8'));
   assert.equal(report.scope, 'single-http-document');
   assert.equal(report.controlledFixture, true);
+  assert.deepEqual(report.summary, { version: 1, pass: 1, fail: 2, 'not-applicable': 1 });
   assert.match(report.source, /^http:\/\/127\.0\.0\.1:\d+\/fixture$/);
   assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass', 'fail', 'not-applicable']);
 
