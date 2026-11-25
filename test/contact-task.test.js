@@ -58,3 +58,15 @@ test('the privacy suite independently verifies its controlled outcomes', () => {
   assert.deepEqual(suite.results.map(({ actual }) => actual),
     ['success', 'success', 'missing', 'missing', 'mismatch', 'ambiguous']);
 });
+
+test('paired discovery verifies repaired, regressed and unchanged outcomes', () => {
+  const run = () => spawnSync(process.execPath, ['src/run-discovery-pairs.js'], { encoding: 'utf8' });
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(run().stdout, first.stdout);
+  const suite = JSON.parse(first.stdout);
+  assert.equal(suite.total, 6);
+  assert.equal(suite.mismatches, 0);
+  assert.deepEqual(suite.results.map(({ transition }) => transition),
+    ['improvement', 'improvement', 'improvement', 'regression', 'unchanged', 'changed-failure']);
+});

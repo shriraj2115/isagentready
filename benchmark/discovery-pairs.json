@@ -1,0 +1,8 @@
+[
+  {"id":"repair-contact-label","task":"contact","before":"<a href='/support/contact'>Support</a>","after":"<a href='/support/contact'>Contact us</a>","expected":["missing","success"]},
+  {"id":"repair-privacy-target","task":"privacy","before":"<a href='/settings'>Privacy policy</a>","after":"<a href='/legal/privacy'>Privacy policy</a>","expected":["mismatch","success"]},
+  {"id":"remove-duplicate-destination","task":"contact","before":"<a href='/support/contact'>Contact</a><a href='/sales'>Contact</a>","after":"<a href='/support/contact'>Contact</a>","expected":["ambiguous","success"]},
+  {"id":"hide-privacy-link","task":"privacy","before":"<a href='/legal/privacy'>Privacy policy</a>","after":"<div hidden><a href='/legal/privacy'>Privacy policy</a></div>","expected":["success","missing"]},
+  {"id":"unrelated-style-edit","task":"contact","before":"<a href='/support/contact'>Contact</a>","after":"<a class='link' href='/support/contact'>Contact</a>","expected":["success","success"]},
+  {"id":"wrong-link-removed","task":"privacy","before":"<a href='/settings'>Privacy policy</a>","after":"<p>Policy unavailable</p>","expected":["mismatch","missing"]}
+]

@@ -361,3 +361,13 @@ the contact benchmark, with its own labels and expected destination.
 GitHub Actions runs both suites. All six privacy outcomes matched and all 54
 tests passed locally. The benchmark exercises controlled static discovery
 only and has no effect on the readiness score.
+
+## Paired task evidence
+
+`node src/run-discovery-pairs.js` evaluates six before/after synthetic
+pairs with the same static task and expected destination across each pair.
+The suite records the two outcomes and classifies improvements, regressions,
+unchanged outcomes and changed failures. GitHub Actions checks the labels.
+All six pairs matched and all 55 tests passed locally. This is evidence for
+the controlled fixtures and static baseline only. Broader CARE validation
+and agent-task reliability measurement remain pending.

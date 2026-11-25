@@ -31,3 +31,5 @@ jobs:
         run: node src/run-contact-suite.js
       - name: Verify controlled privacy policy discovery cases
         run: node src/run-privacy-suite.js
+      - name: Verify paired discovery fixtures
+        run: node src/run-discovery-pairs.js
