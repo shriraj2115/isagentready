@@ -319,3 +319,16 @@ bounded report reader and validated ID for display and export. A process
 test verifies the download after restart, its filename and private cache
 policy, equality with the stored report, and rejection of unrelated files.
 All 48 tests and the coverage gate passed locally.
+
+## Local report integrity
+
+Reports saved by the local service include a versioned SHA-256 checksum of
+their JSON payload. The service verifies it before display, comparison or
+download. The command-line viewer and comparison verify it when present.
+Older reports and standalone CLI scans without the field remain readable.
+Whitespace-only reformatting preserves the checksum. Reordering JSON keys
+can change it. This unsigned checksum detects accidental changes and does not
+provide publisher authentication or protection from intentional replacement.
+
+All 49 tests passed, including a persisted-report corruption test covering
+display, comparison and download. Coverage was 98.57% line and 96.60% branch.

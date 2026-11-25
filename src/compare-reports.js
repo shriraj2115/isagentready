@@ -1,10 +1,13 @@
+import { verifyReportIntegrity } from './report-integrity.js';
 import { compareReports } from './report-comparison.js';
 import { comparisonHtml } from './comparison-html.js';
 import { readBoundedFile } from './report-file.js';
 
 async function readReport(path) {
   const bytes = await readBoundedFile(path, 256 * 1024);
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  verifyReportIntegrity(report);
+  return report;
 }
 
 

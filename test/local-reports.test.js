@@ -99,4 +99,14 @@ test('local service scans, persists and reopens a report across a restart', { ti
   assert.equal((await fetch(new URL('/reports/notes.json', restarted.url))).status, 404);
   assert.equal((await fetch(new URL('/reports/00000000-0000-0000-0000-000000000000', restarted.url))).status, 404);
   assert.equal((await fetch(new URL('/reports/unrecognized', restarted.url))).status, 404);
+  const savedPath = join(directory, ids[0] + '.json');
+  const saved = JSON.parse(await readFile(savedPath, 'utf8'));
+  assert.match(saved.integrity.sha256, /^[a-f0-9]{64}$/);
+  saved.findings[0].status = 'fail';
+  await writeFile(savedPath, JSON.stringify(saved));
+  compare.searchParams.set('before', ids[0]);
+  for (const path of [location, location + '.json', compare]) {
+    assert.equal((await fetch(new URL(path, restarted.url))).status, 500);
+  }
+
 });

@@ -1,3 +1,4 @@
+import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js';
 import { comparisonHtml } from './comparison-html.js';
 import { compareReports } from './report-comparison.js';
 import { randomUUID } from 'node:crypto';
@@ -45,7 +46,9 @@ async function renderIndex(directory) {
 
 async function loadReport(directory, id) {
   const bytes = await readBoundedFile(join(directory, id + '.json'), 256 * 1024);
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  verifyReportIntegrity(report);
+  return report;
 }
 
 export function createLocalReportServer({ fixture, directory }) {
@@ -70,7 +73,7 @@ export function createLocalReportServer({ fixture, directory }) {
         if (scanning) return send(429, 'A fixture scan is already in progress.');
         scanning = true;
         try {
-          const report = await scanFixture(fixture);
+          const report = addReportIntegrity(await scanFixture(fixture));
           const id = randomUUID();
           await saveReport(join(directory, id + '.json'), JSON.stringify(report, null, 2) + '\n');
           return response.writeHead(303, { location: '/reports/' + id }).end();
