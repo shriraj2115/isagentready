@@ -33,3 +33,5 @@ jobs:
         run: node src/run-privacy-suite.js
       - name: Verify paired discovery fixtures
         run: node src/run-discovery-pairs.js
+      - name: Verify controlled price discovery fixtures
+        run: node src/run-price-suite.js

@@ -1,4 +1,4 @@
-export function runLinkSuite(suite, cases, verify, expectedPath) {
+export function runTaskSuite(suite, cases, verify, expectedPath) {
   const results = cases.map(({ id, html, expected }) => {
     const actual = verify(html, expectedPath);
     return { id, expected, actual, matched: actual === expected };

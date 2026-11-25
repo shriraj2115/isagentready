@@ -1,0 +1,8 @@
+[
+  {"id":"matching","offers":[{"@type":"Offer","price":"49.00","priceCurrency":"USD"}],"expected":"success"},
+  {"id":"duplicate-equivalent","offers":[{"@type":"Offer","price":49,"priceCurrency":"USD"},{"@type":"Offer","price":"049.000","priceCurrency":"USD"}],"expected":"success"},
+  {"id":"wrong-currency","offers":[{"@type":"Offer","price":49,"priceCurrency":"EUR"}],"expected":"mismatch"},
+  {"id":"conflicting-amounts","offers":[{"@type":"Offer","price":49,"priceCurrency":"USD"},{"@type":"Offer","price":59,"priceCurrency":"USD"}],"expected":"ambiguous"},
+  {"id":"missing-currency","offers":[{"@type":"Offer","price":49}],"expected":"missing"},
+  {"id":"invalid-amount","offers":[{"@type":"Offer","price":"$49","priceCurrency":"USD"}],"expected":"missing"}
+]

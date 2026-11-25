@@ -371,3 +371,13 @@ unchanged outcomes and changed failures. GitHub Actions checks the labels.
 All six pairs matched and all 55 tests passed locally. This is evidence for
 the controlled fixtures and static baseline only. Broader CARE validation
 and agent-task reliability measurement remain pending.
+
+## Controlled price and currency discovery
+
+`node src/run-price-suite.js` runs six labeled fixtures on a narrow JSON-LD
+reference profile. It reads direct Product/Offer declarations, compares
+normalized decimal amounts paired with uppercase currency codes, and reports
+conflicting valid values as ambiguous. It does not interpret expanded JSON-LD,
+query remote contexts, or compare against displayed prices. The task runs in
+CI independently from readiness scoring. All six labels matched and all 57
+tests passed locally.
