@@ -15,7 +15,10 @@ function render(report) {
     const fields = [finding?.id, finding?.status, finding?.evidence?.locator, finding?.remediation];
     if (!fields.every((field) => typeof field === 'string')) throw new Error('Invalid finding');
     const [id, status, locator, remediation] = fields.map(escape);
-    return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p><p>${remediation}</p></article>`;
+    const observation = finding.evidence.observation;
+    if (observation !== undefined && typeof observation !== 'string') throw new Error('Invalid observation');
+    const detail = observation ? `<p>Observation: ${escape(observation)}</p>` : '';
+    return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}<p>${remediation}</p></article>`;
   });
   return `<!doctype html>
 <html lang="en">

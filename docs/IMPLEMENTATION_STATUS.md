@@ -115,3 +115,19 @@ is reported explicitly. A missing optional canonical link is marked not
 applicable. Findings retain locators and observations only. The canonical check
 measures declaration presence and uniqueness. Target validity and availability
 remain unevaluated. All 6 static evidence tests and 31 full-suite tests passed.
+
+## End-to-end regression and permutation coverage
+
+The metadata matrix covers 144 combinations of language, title, description
+and canonical states across six head declaration orders (864 fixture cases).
+The command-level tests run controlled HTTP acquisition through report storage
+and HTML generation and assert that pass, fail, not-applicable and evidence
+details remain visible. The viewer also rejects malformed finding fields and
+unknown report versions and scopes.
+
+`node --test --experimental-test-coverage` passed 33 tests and reported
+96.94% line and 91.81% branch coverage across the current source tree.
+This covers the implemented scanner and report workflow. The worker's
+external acquisition still uses mocked DNS and HTTPS in tests. Network
+isolation, browser capture, scoring and the commercial workflows require
+their own integration and end-to-end verification as they are implemented.

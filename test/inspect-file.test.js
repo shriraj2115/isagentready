@@ -82,5 +82,28 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   const view = spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
   assert.equal(view.status, 0, view.stderr);
   assert.match(view.stdout, /Controlled HTTP fixture/);
+  assert.match(view.stdout, /<h2>document-language<\/h2><p>fail/);
+  assert.match(view.stdout, /<h2>document-title<\/h2><p>pass/);
+  assert.match(view.stdout, /<h2>canonical-declaration<\/h2><p>not-applicable/);
+  assert.match(view.stdout, /Observation: missing-or-empty/);
   assert.doesNotMatch(view.stdout, /Fixture title/);
+});
+
+test('viewer rejects unsupported versions and malformed finding fields', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'isagentready-view-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'report.json');
+  const base = { schemaVersion: 1, scope: 'offline-static-html', findings: [] };
+  for (const report of [
+    { ...base, schemaVersion: 2 },
+    { ...base, scope: 'unknown' },
+    { ...base, findings: null },
+    { ...base, findings: [null] },
+    { ...base, findings: [{ id: 'rule', status: 'fail', evidence: { locator: 'head', observation: 1 }, remediation: 'fix' }] },
+  ]) {
+    writeFileSync(path, JSON.stringify(report));
+    const output = spawnSync(process.execPath, ['src/view-report.js', path], { encoding: 'utf8' });
+    assert.equal(output.status, 1, JSON.stringify(report));
+    assert.equal(output.stdout, '');
+  }
 });
