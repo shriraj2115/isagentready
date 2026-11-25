@@ -21,3 +21,7 @@ Implemented a bounded offline HTML evidence collector with two versioned presenc
 Implemented a GET-only HTML worker primitive with address classification, all-answer DNS validation, pinned connections, affirmative crawler policy per hop, same-origin redirects and time, header and body limits. Its DNS and transport tests use controlled mocks. `npm test` passed 12 tests and the dependency audit reported zero vulnerabilities.
 
 Public operation still requires a production crawler policy, isolated egress and socket-level integration tests. No public scan entry point calls this primitive.
+
+## Offline evidence report
+
+Run `node src/inspect-file.js test/fixtures/static-page.html` after installing dependencies. The command emits a versioned JSON report from bounded UTF-8 input and exits unsuccessfully on oversized or invalid data. The report carries offline scope and rule-level evidence. `npm test` passed all 14 tests, including process-level tests of the command.
