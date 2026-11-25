@@ -177,3 +177,17 @@ The scanner does not expand contexts or validate JSON-LD semantics. Unit tests
 cover valid, malformed, scalar, empty and template content. The controlled
 HTTP workflow verifies that malformed JSON reaches the saved report and viewer.
 All 37 tests passed with 97.90% line and 95.36% branch coverage.
+
+## Local report comparison
+
+Run `node src/compare-reports.js before.json after.json` with two offline reports
+or two controlled HTTP fixture reports from comparable captures selected by
+the operator. The command identifies regressions, improvements, applicability
+changes and changed, added or removed rule versions. A rule-version change
+takes precedence over a result change. Worker URL reports retain only the
+origin, so comparison declines them until a page identity can be established
+without retaining URL tokens. The command does not compare readiness scores.
+
+Tests run both scan commands through file persistence and comparison, including
+unchanged results and incompatible reports. All 39 tests and the coverage gate
+passed locally.
