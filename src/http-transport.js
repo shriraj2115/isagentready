@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import ipaddr from 'ipaddr.js';
 import { normalizeScanUrl } from './scan-url.js';
+import { CRAWLER_USER_AGENT } from './crawler-policy.js';
 import { MAX_DOCUMENT_BYTES } from './static-evidence.js';
 
 const BLOCKED_V4 = ['192.0.0.0/24', '192.88.99.0/24', '198.18.0.0/15']
@@ -72,7 +73,7 @@ export function requestDocument(url, pinned, signal) {
         if (options.all) callback(null, [pinned]);
         else callback(null, pinned.address, pinned.family);
       },
-      headers: { 'accept-encoding': 'identity', 'user-agent': 'IsAgentReadyBot/0.1' },
+      headers: { 'accept-encoding': 'identity', 'user-agent': CRAWLER_USER_AGENT },
       maxHeaderSize: 16 * 1024,
     }, async (response) => {
       try {

@@ -69,3 +69,15 @@ Targeted tests cover report scope and provenance, strict UTF-8 decoding, bounded
 file reads, concurrent report saves, cleanup and POSIX file permissions.
 `node --test test/report-file.test.js test/static-report.test.js test/http-socket.test.js`
 passed all 4 targeted tests. The full `npm test` suite passed all 20 tests.
+
+## Crawler policy component
+
+The per-scan policy uses the same crawler identity as HTTP transport and shares
+one robots.txt load across same-origin URL checks. A 404 or 410 permits scanning
+under robots policy alone. Other non-200 responses, oversized input and invalid
+UTF-8 decline. This conservative response policy declines redirects. The
+worker must supply a bounded, egress-controlled loader. Neither a network
+loader nor an arbitrary-URL entry point is enabled by this change.
+
+All 4 crawler-policy tests and all 24 full-suite tests passed.
+Dependency audit reported zero vulnerabilities.
