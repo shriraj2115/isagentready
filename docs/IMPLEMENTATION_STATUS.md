@@ -428,3 +428,12 @@ fixture mismatch and exit status 1 an execution error, which takes precedence.
 The same command runs in GitHub Actions. Each suite has a time and output
 limit. All five suites and 61 tests passed locally. The aggregate includes
 controlled fixture results only.
+
+## Benchmark report validation
+
+The aggregate runner verifies nonempty result arrays, unique row IDs,
+boolean match fields, applicable totals, paired results and agreement between
+recounted mismatches, declared mismatches and child exit status. Invalid
+reports are execution errors. Controlled subprocess tests cover incomplete,
+duplicate and inconsistent output. All five suites and 61 tests passed
+locally, including the coverage gate.

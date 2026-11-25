@@ -9,6 +9,29 @@ const scripts = [
   ['price-profiles', 'run-price-profiles.js'],
 ];
 
+function countMismatches(results) {
+  if (!Array.isArray(results) || !results.length) return null;
+  const ids = new Set();
+  let count = 0;
+  for (const row of results) {
+    if (typeof row?.id !== 'string' || !row.id || ids.has(row.id) ||
+        typeof row.matched !== 'boolean') return null;
+    ids.add(row.id);
+    if (!row.matched) count++;
+  }
+  return count;
+}
+
+function validReport(report, id, exitStatus) {
+  const count = countMismatches(report?.results);
+  if (count === null) return false;
+  if (id !== 'price-profiles' && report.total !== report.results.length) return false;
+  const paired = id === 'price-profiles' ? countMismatches(report.pairedResults) : 0;
+  if (paired === null) return false;
+  const mismatches = count + paired;
+  return report.mismatches === mismatches && exitStatus === (mismatches ? 2 : 0);
+}
+
 const suites = scripts.map(([id, script]) => {
   const path = fileURLToPath(new URL(script, import.meta.url));
   const run = spawnSync(process.execPath, [path], {
@@ -20,6 +43,9 @@ const suites = scripts.map(([id, script]) => {
 
   try {
     const report = JSON.parse(run.stdout);
+    if (!validReport(report, id, run.status)) {
+      return { id, status: 'execution-error', detail: 'invalid-report' };
+    }
     const status = run.status === 0 ? 'pass' : 'mismatch';
     return { id, status, report };
   } catch {

@@ -27,10 +27,12 @@ test('reports fixture mismatches and execution errors with distinct exit codes',
   const runner = join(directory, 'run-benchmarks.js');
   await copyFile('src/run-benchmarks.js', runner);
   for (const name of ['contact-suite', 'privacy-suite', 'discovery-pairs', 'price-suite', 'price-profiles']) {
-    await writeFile(join(directory, `run-${name}.js`), "console.log('{}');");
+    const results = [{ id: 'example', matched: true }];
+    const report = { total: 1, mismatches: 0, results, pairedResults: results };
+    await writeFile(join(directory, `run-${name}.js`), `console.log(JSON.stringify(${JSON.stringify(report)}));`);
   }
   const contact = join(directory, 'run-contact-suite.js');
-  await writeFile(contact, "console.log('{\"mismatches\":1}'); process.exitCode = 2;");
+  await writeFile(contact, 'console.log(JSON.stringify({ total: 1, mismatches: 1, results: [{ id: "example", matched: false }] })); process.exitCode = 2;');
   const run = () => spawnSync(process.execPath, [runner], { encoding: 'utf8', timeout: 10000 });
   const mismatch = run();
   assert.equal(mismatch.status, 2);
@@ -44,4 +46,13 @@ test('reports fixture mismatches and execution errors with distinct exit codes',
     { id: 'contact', status: 'execution-error', detail: 'invalid-json' },
     { id: 'privacy', status: 'execution-error', detail: 1 },
   ]);
+  await writeFile(contact, "console.log(JSON.stringify({ total: 1, mismatches: 1, results: [{ id: 'case', matched: true }] }));");
+  await writeFile(join(directory, 'run-discovery-pairs.js'), "console.log(JSON.stringify({ total: 0, mismatches: 0, results: [] }));");
+  await writeFile(join(directory, 'run-price-suite.js'), "console.log(JSON.stringify({ total: 2, mismatches: 0, results: [{ id: 'x', matched: true }, { id: 'x', matched: true }] }));");
+  await writeFile(join(directory, 'run-price-profiles.js'), "console.log(JSON.stringify({ mismatches: 0, results: [{ id: 'x', matched: true }] }));");
+  const inconsistent = run();
+  assert.equal(inconsistent.status, 1);
+  const rejected = JSON.parse(inconsistent.stdout).suites.filter(({ detail }) => detail === 'invalid-report');
+  assert.deepEqual(rejected.map(({ id }) => id), ['contact', 'discovery-pairs', 'price', 'price-profiles']);
+
 });
