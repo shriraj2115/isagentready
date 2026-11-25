@@ -202,3 +202,12 @@ findings on a controlled fixture. Agent task outcomes remain unevaluated.
 
 All 3 comparison tests and all 40 full-suite tests passed, with 97.78% line
 and 95.83% branch coverage.
+
+## Finding evidence comparison
+
+Saved report comparisons now identify an evidence change when the same rule
+version and status carry different observations. Older reports without an
+observation remain comparable. The end-to-end test verifies a meta description
+changing from blank to duplicated while its status stays failed.
+
+All 41 tests passed, with 97.81% line coverage and 95.89% branch coverage.

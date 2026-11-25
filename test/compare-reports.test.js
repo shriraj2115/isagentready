@@ -114,3 +114,34 @@ test('verifies controlled HTTP repairs and their reverse across every static rul
   assert.match(viewer.stdout, /<li>Passed: 5<\/li>/);
   assert.match(viewer.stdout, /<li>Failed: 0<\/li>/);
 });
+
+test('reports a changed observation when the status stays failed', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'iar-observation-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const page = join(dir, 'page.html');
+  const before = join(dir, 'before.json');
+  const after = join(dir, 'after.json');
+
+  for (const [html, output] of [
+    ['<meta name="description" content="">', before],
+    ['<meta name="description" content="First"><meta name="description" content="Second">', after],
+  ]) {
+    writeFileSync(page, html);
+    const scan = run('inspect-file', page, output);
+    assert.equal(scan.status, 0, scan.stderr);
+  }
+
+  const result = run('compare-reports', before, after);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).changes, [{
+    id: 'meta-description', version: 1, type: 'evidence-change', status: 'fail',
+    beforeObservation: 'missing-or-empty', afterObservation: 'multiple-declarations',
+  }]);
+
+  const older = JSON.parse(readFileSync(before, 'utf8'));
+  delete older.findings.find(({ id }) => id === 'meta-description').evidence.observation;
+  writeFileSync(before, JSON.stringify(older));
+  const legacy = run('compare-reports', before, after);
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.deepEqual(JSON.parse(legacy.stdout).changes, []);
+});

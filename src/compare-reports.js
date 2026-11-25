@@ -45,7 +45,16 @@ function compare(before, after) {
     }
     const from = oldFinding.status;
     const to = newFinding.status;
-    if (from === to) continue;
+    if (from === to) {
+      const beforeObservation = oldFinding.evidence?.observation;
+      const afterObservation = newFinding.evidence?.observation;
+      if (typeof beforeObservation === 'string' && typeof afterObservation === 'string' &&
+          beforeObservation !== afterObservation) {
+        changes.push({ id, version: oldFinding.version, type: 'evidence-change',
+          status: from, beforeObservation, afterObservation });
+      }
+      continue;
+    }
     let type = 'applicability-change';
     if (from === 'pass' && to === 'fail') type = 'regression';
     if (from === 'fail' && to === 'pass') type = 'improvement';
