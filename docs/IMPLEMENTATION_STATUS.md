@@ -167,3 +167,13 @@ fail and not-applicable counts. Both report generation and HTML rendering
 use the same counting function. The viewer derives counts from findings so
 older reports without a summary still render. Eight targeted tests and all
 36 full-suite tests passed, with 97.78% line and 94.86% branch coverage.
+
+## JSON-LD syntax evidence
+
+The static scanner checks HTML JSON-LD script blocks in the document head and
+body for valid JSON with an object or array at the top level. Reports retain
+only the finding and observation. An absent declaration is not applicable.
+The scanner does not expand contexts or validate JSON-LD semantics. Unit tests
+cover valid, malformed, scalar, empty and template content. The controlled
+HTTP workflow verifies that malformed JSON reaches the saved report and viewer.
+All 37 tests passed with 97.90% line and 95.36% branch coverage.

@@ -8,7 +8,7 @@ function finding(id, locator, observation, remediation) {
     version: 1,
     category: 'semantic-integrity',
     severity: 'warning',
-    status: observation === 'nonempty' ? 'pass' : observation === 'absent' ? 'not-applicable' : 'fail',
+    status: ['nonempty', 'parseable-json'].includes(observation) ? 'pass' : observation === 'absent' ? 'not-applicable' : 'fail',
     evidence: { locator, observation },
     remediation,
   };
@@ -24,6 +24,30 @@ function presence(value) {
 
 function declaration({ count, value }) {
   return count > 1 ? 'multiple-declarations' : presence(value);
+}
+
+function jsonLdObservation(root) {
+  // Walk iteratively through the parsed tree. Template contents live in
+  // a separate fragment and are intentionally excluded.
+  const pending = [root];
+  let found = false;
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.tagName === 'script' && node.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+        attr(node, 'type')?.trim().toLowerCase() === 'application/ld+json') {
+      found = true;
+      const text = node.childNodes.find((child) => child.nodeName === '#text')?.value ?? '';
+      try {
+        const value = JSON.parse(text);
+        if (value === null || typeof value !== 'object') return 'invalid-json-ld-container';
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        return 'invalid-json';
+      }
+    }
+    for (const child of node.childNodes ?? []) pending.push(child);
+  }
+  return found ? 'parseable-json' : 'absent';
 }
 
 /**
@@ -66,5 +90,7 @@ export function inspectHtml(html) {
       'Provide one nonempty meta description in the document head.'),
     finding('canonical-declaration', 'head > link[rel~="canonical"]', canonical.count ? declaration(canonical) : 'absent',
       'Declare one nonempty canonical link in the document head when this page has a preferred URL.'),
+    finding('json-ld-syntax', 'script[type="application/ld+json"]', jsonLdObservation(root),
+      'Use valid JSON with an object or array at the top level for each JSON-LD block.'),
   ];
 }

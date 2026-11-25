@@ -5,14 +5,14 @@ import { inspectHtml, MAX_DOCUMENT_BYTES } from '../src/static-evidence.js';
 test('records deterministic structural observations and omits raw page values', () => {
   const html = '<html lang="en"><head><title>Private sample title</title></head></html>';
   const result = inspectHtml(html);
-  assert.deepEqual(result.map(({status}) => status), ['pass', 'pass', 'fail', 'not-applicable']);
+  assert.deepEqual(result.map(({status}) => status), ['pass', 'pass', 'fail', 'not-applicable', 'not-applicable']);
   assert.deepEqual(inspectHtml(html), result);
   assert.equal(JSON.stringify(result).includes('Private sample title'), false);
 });
 
 test('ignores title markup inside script and template content', () => {
   const html = '<html lang=" "><head><script>"<title>Fake</title>"</script><template><title>Fake</title></template></head>';
-  assert.deepEqual(inspectHtml(html).map(({status}) => status), ['fail', 'fail', 'fail', 'not-applicable']);
+  assert.deepEqual(inspectHtml(html).map(({status}) => status), ['fail', 'fail', 'fail', 'not-applicable', 'not-applicable']);
 });
 
 test('requires nonempty title content', () => {
@@ -29,7 +29,7 @@ test('detects metadata declarations without retaining their values', () => {
     <meta name="DESCRIPTION" content="Confidential summary">
     <link rel="alternate CANONICAL" href="/private-path">
   </head>`);
-  assert.deepEqual(findings.slice(2).map(({ status }) => status), ['pass', 'pass']);
+  assert.deepEqual(findings.slice(2, 4).map(({ status }) => status), ['pass', 'pass']);
   assert.doesNotMatch(JSON.stringify(findings), /Confidential summary|private-path/);
 });
 
@@ -38,7 +38,19 @@ test('reports duplicate and empty metadata and ignores template declarations', (
     <meta name="description" content="one"><meta name="description" content="two">
     <link rel="canonical" href=" "><template><link rel="canonical" href="/other"></template>
   </head>`);
-  assert.deepEqual(findings.slice(2).map(({ evidence }) => evidence.observation), [
+  assert.deepEqual(findings.slice(2, 4).map(({ evidence }) => evidence.observation), [
     'multiple-declarations', 'missing-or-empty',
   ]);
+});
+
+test('classifies JSON-LD syntax across head and body without storing data', () => {
+  const check = (value) => inspectHtml(value).find(({ id }) => id === 'json-ld-syntax');
+  const block = (value) => `<script type="APPLICATION/LD+JSON">${value}</script>`;
+  const valid = block('{"@context":"https://example.com/context","name":"Private value"}');
+  assert.equal(check(valid + '<body>' + block('[]')).status, 'pass');
+  assert.doesNotMatch(JSON.stringify(check(valid)), /Private value|example\.com/);
+  assert.equal(check(valid + '<body>' + block('{')).evidence.observation, 'invalid-json');
+  assert.equal(check(block('null')).evidence.observation, 'invalid-json-ld-container');
+  assert.equal(check(block('')).status, 'fail');
+  assert.equal(check('<template>' + block('{') + '</template>').status, 'not-applicable');
 });

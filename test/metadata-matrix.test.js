@@ -28,6 +28,7 @@ test('covers every metadata state combination in all six head orders', () => {
             'document-title': titleStatus,
             'meta-description': descriptionStatus,
             'canonical-declaration': canonicalStatus,
+            'json-ld-syntax': 'not-applicable',
           };
           const orders = [
             [title, description, canonical], [title, canonical, description],

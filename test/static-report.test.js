@@ -22,7 +22,7 @@ test('rejects invalid UTF-8 before parsing', () => {
 
 test('includes versioned counts that reconcile with the findings', () => {
   const report = buildStaticReport(Buffer.from('<html lang="en"><title>Example</title>'));
-  assert.deepEqual(report.summary, { version: 1, pass: 2, fail: 1, 'not-applicable': 1 });
+  assert.deepEqual(report.summary, { version: 1, pass: 2, fail: 1, 'not-applicable': 2 });
   assert.equal(report.summary.pass + report.summary.fail + report.summary['not-applicable'],
     report.findings.length);
 });

@@ -15,7 +15,7 @@ test('generates an offline evidence report from a controlled HTML fixture', () =
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.scope, 'offline-static-html');
-  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass', 'fail', 'not-applicable']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass', 'fail', 'not-applicable', 'not-applicable']);
   assert.equal(result.stdout.includes('Fixture title'), false);
 });
 
@@ -73,7 +73,7 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const fixture = join(directory, 'fixture.html');
   const destination = join(directory, 'report.json');
-  writeFileSync(fixture, '<!doctype html><title>Fixture title</title>');
+  writeFileSync(fixture, '<!doctype html><title>Fixture title</title><script type="application/ld+json">{</script>');
 
   const scan = spawnSync(process.execPath, ['src/scan-controlled-fixture.js', fixture, destination],
     { encoding: 'utf8', timeout: 5000 });
@@ -81,20 +81,21 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   const report = JSON.parse(readFileSync(destination, 'utf8'));
   assert.equal(report.scope, 'single-http-document');
   assert.equal(report.controlledFixture, true);
-  assert.deepEqual(report.summary, { version: 1, pass: 1, fail: 2, 'not-applicable': 1 });
+  assert.deepEqual(report.summary, { version: 1, pass: 1, fail: 3, 'not-applicable': 1 });
   assert.match(report.source, /^http:\/\/127\.0\.0\.1:\d+\/fixture$/);
-  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass', 'fail', 'not-applicable']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass', 'fail', 'not-applicable', 'fail']);
 
   const view = spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
   assert.equal(view.status, 0, view.stderr);
   assert.match(view.stdout, /Controlled HTTP fixture/);
   assert.match(view.stdout, /<li>Passed: 1<\/li>/);
-  assert.match(view.stdout, /<li>Failed: 2<\/li>/);
+  assert.match(view.stdout, /<li>Failed: 3<\/li>/);
   assert.match(view.stdout, /<li>Not applicable: 1<\/li>/);
   assert.match(view.stdout, /<h2>document-language<\/h2><p>fail/);
   assert.match(view.stdout, /<h2>document-title<\/h2><p>pass/);
   assert.match(view.stdout, /<h2>canonical-declaration<\/h2><p>not-applicable/);
   assert.match(view.stdout, /Observation: missing-or-empty/);
+  assert.match(view.stdout, /Observation: invalid-json/);
   assert.doesNotMatch(view.stdout, /Fixture title/);
 });
 
