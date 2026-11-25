@@ -3,7 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import ipaddr from 'ipaddr.js';
 import { normalizeScanUrl } from './scan-url.js';
-import { CRAWLER_USER_AGENT } from './crawler-policy.js';
+import { CRAWLER_USER_AGENT, MAX_ROBOTS_BYTES, createCrawlerPolicy } from './crawler-policy.js';
 import { MAX_DOCUMENT_BYTES } from './static-evidence.js';
 
 const BLOCKED_V4 = ['192.0.0.0/24', '192.88.99.0/24', '198.18.0.0/15']
@@ -60,9 +60,20 @@ export async function fetchBoundedDocument(input, { authorize, signal } = {}) {
   throw new Error('Redirect limit exceeded');
 }
 
+/** Worker-only integration. Deployment requires independent network isolation. */
+export function fetchCrawlerDocument(input, { signal } = {}) {
+  const authorize = createCrawlerPolicy(input, async (target, budget) => {
+    const url = new URL(target);
+    const pinned = await resolvePinned(url.hostname, budget);
+    return requestDocument(url, pinned, budget, { robots: true });
+  });
+  return fetchBoundedDocument(input, { authorize, signal });
+}
+
 // Low-level transport for validated destinations and controlled socket fixtures.
 // Call fetchBoundedDocument for untrusted URL input.
-export function requestDocument(url, pinned, signal) {
+export function requestDocument(url, pinned, signal, { robots = false } = {}) {
+  const limit = robots ? MAX_ROBOTS_BYTES : MAX_DOCUMENT_BYTES;
   const client = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
     const request = client.request(url, {
@@ -78,26 +89,34 @@ export function requestDocument(url, pinned, signal) {
     }, async (response) => {
       try {
         const { headers, statusCode } = response;
+        if (robots && statusCode !== 200) {
+          resolve({ status: statusCode });
+          return;
+        }
         if ([301, 302, 303, 307, 308].includes(statusCode) && headers.location) {
           resolve({ location: headers.location });
           return;
         }
         if (statusCode !== 200) throw new Error('Document request did not return HTTP 200');
-        if (!/^text\/html(?:\s*;|$)/i.test(headers['content-type'] ?? '') ||
+        const mediaType = robots ? /^text\/plain(?:\s*;|$)/i : /^text\/html(?:\s*;|$)/i;
+        if (!mediaType.test(headers['content-type'] ?? '') ||
             (headers['content-encoding'] && headers['content-encoding'] !== 'identity')) {
           throw new Error('Unsupported response representation');
         }
-        if (Number(headers['content-length']) > MAX_DOCUMENT_BYTES) {
+        if (Number(headers['content-length']) > limit) {
           throw new Error('Document byte limit exceeded');
         }
         const chunks = [];
         let bytes = 0;
         for await (const chunk of response) {
           bytes += chunk.length;
-          if (bytes > MAX_DOCUMENT_BYTES) throw new Error('Document byte limit exceeded');
+          if (bytes > limit) throw new Error('Document byte limit exceeded');
           chunks.push(chunk);
         }
-        resolve({ url: url.href, contentType: headers['content-type'], body: Buffer.concat(chunks, bytes) });
+        const body = Buffer.concat(chunks, bytes);
+        resolve(robots ? { status: statusCode, body } : {
+          url: url.href, contentType: headers['content-type'], body,
+        });
       } catch (error) {
         reject(error);
       } finally {

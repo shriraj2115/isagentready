@@ -81,3 +81,16 @@ loader nor an arbitrary-URL entry point is enabled by this change.
 
 All 4 crawler-policy tests and all 24 full-suite tests passed.
 Dependency audit reported zero vulnerabilities.
+
+## Pinned robots acquisition
+
+The worker function now loads robots.txt through the same address validation and
+pinned socket transport as page acquisition. Both share the scan deadline.
+Policy responses accept bounded identity-encoded text/plain bodies, and robots
+redirects are declined. The integration test uses mocked DNS and HTTPS to verify
+that no request reaches a redirect target excluded by robots.txt. Existing
+loopback socket tests continue to verify streaming limits and cancellation.
+
+All 10 targeted policy/transport tests and 25 full-suite tests passed. The worker
+function has no public entry point. Independent worker egress isolation remains
+a release requirement.

@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchBoundedDocument, isPublicAddress } from '../src/http-transport.js';
+import { fetchBoundedDocument, fetchCrawlerDocument, isPublicAddress } from '../src/http-transport.js';
 
 test('accepts ordinary globally routed IPv4 and IPv6 addresses', () => {
   assert.equal(isPublicAddress('8.8.8.8'), true);
@@ -64,4 +64,26 @@ test('pins each connection, checks policy again on redirect and caps body size',
   }), /byte limit/);
   assert.deepEqual(authorized, ['https://example.com/', 'https://example.com/page']);
   assert.equal(dnsLookup.mock.callCount(), 2);
+});
+
+test('loads robots through pinned transport and stops before a blocked redirect target', async (t) => {
+  t.mock.method(dns, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+  const paths = [];
+  t.mock.method(https, 'request', (url, options, onResponse) => {
+    paths.push(url.pathname);
+    assert.equal(options.headers['user-agent'], 'IsAgentReadyBot/0.1');
+    const request = new EventEmitter();
+    request.end = () => {
+      const isRobots = url.pathname === '/robots.txt';
+      const response = Readable.from(isRobots
+        ? [Buffer.from('User-agent: IsAgentReadyBot\nDisallow: /restricted')]
+        : []);
+      response.statusCode = isRobots ? 200 : 302;
+      response.headers = isRobots ? { 'content-type': 'text/plain' } : { location: '/restricted' };
+      onResponse(response);
+    };
+    return request;
+  });
+  await assert.rejects(fetchCrawlerDocument('https://example.com/start'), /policy declined/);
+  assert.deepEqual(paths, ['/robots.txt', '/start']);
 });
