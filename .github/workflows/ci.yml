@@ -26,4 +26,4 @@ jobs:
           report_dir=$(mktemp -d)
           trap 'rm -rf "$report_dir"' EXIT
           node src/inspect-file.js test/fixtures/regression-baseline.html "$report_dir/current.json"
-          node src/compare-reports.js --fail-on-regression test/fixtures/regression-baseline.json "$report_dir/current.json"
+          node src/compare-reports.js --fail-on-change test/fixtures/regression-baseline.json "$report_dir/current.json"

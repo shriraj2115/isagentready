@@ -200,3 +200,25 @@ test('regression gate preserves output and distinguishes regressions from invali
   assert.equal(invalid.status, 1);
   assert.equal(invalid.stdout, '');
 });
+
+test('strict baseline gate detects added, removed and revised rules', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'iar-strict-baseline-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const baseline = 'test/fixtures/regression-baseline.json';
+  const candidate = join(dir, 'candidate.json');
+  const report = JSON.parse(readFileSync(baseline, 'utf8'));
+  const check = () => run('compare-reports', '--fail-on-change', baseline, candidate);
+
+  writeFileSync(candidate, JSON.stringify(report));
+  assert.equal(check().status, 0);
+  const [first, second, ...remaining] = report.findings;
+  report.findings = [{ ...second, version: 2 }, ...remaining, { ...first, id: 'new-rule' }];
+  writeFileSync(candidate, JSON.stringify(report));
+
+  const result = check();
+  assert.equal(result.status, 2, result.stderr);
+  const ruleChanges = JSON.parse(result.stdout).changes;
+  assert.equal(ruleChanges.length, 3);
+  assert.ok(ruleChanges.every(({ type }) => type === 'rule-set-change'));
+  assert.equal(run('compare-reports', '--fail-on-regression', baseline, candidate).status, 0);
+});

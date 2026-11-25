@@ -237,3 +237,12 @@ against the checked-in expected report. All five rules pass in the baseline.
 A pass-to-fail change at the same rule version fails the workflow. Rule
 version changes appear in the comparison for review. The fixture comparison
 and the full 43-test coverage gate passed locally.
+
+## Strict baseline comparison
+
+CI uses `--fail-on-change` against the controlled fixture baseline. Any
+reported difference exits with status 2, including added, removed or revised
+rules. For intentionally changed rules or evidence, regenerate the expected
+report and review its diff in the same commit. The existing regression-only
+flag retains its exit behavior. All 44 tests passed locally with 98.34% line
+and 96.28% branch coverage.
