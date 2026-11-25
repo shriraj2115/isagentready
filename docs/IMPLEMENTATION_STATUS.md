@@ -191,3 +191,14 @@ without retaining URL tokens. The command does not compare readiness scores.
 Tests run both scan commands through file persistence and comparison, including
 unchanged results and incompatible reports. All 39 tests and the coverage gate
 passed locally.
+
+## Controlled remediation verification
+
+A controlled page with five failing static checks is scanned over HTTP and
+saved. After the fixture is repaired and rescanned, comparison verifies all
+five improvements and all five regressions with the report order reversed.
+The HTML viewer confirms the repaired report's counts. This verifies scanner
+findings on a controlled fixture. Agent task outcomes remain unevaluated.
+
+All 3 comparison tests and all 40 full-suite tests passed, with 97.78% line
+and 95.83% branch coverage.

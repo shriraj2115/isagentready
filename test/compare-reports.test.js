@@ -68,3 +68,49 @@ test('compares controlled HTTP reports and refuses worker reports without page i
   assert.equal(refused.status, 1);
   assert.equal(refused.stdout, '');
 });
+
+test('verifies controlled HTTP repairs and their reverse across every static rule', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'iar-repair-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const document = join(dir, 'page.html');
+  const before = join(dir, 'before.json');
+  const after = join(dir, 'after.json');
+  const scan = (html, output) => {
+    writeFileSync(document, html);
+    const result = run('scan-controlled-fixture', document, output);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(readFileSync(output, 'utf8'));
+  };
+
+  const broken = scan(`<!doctype html><html><head>
+    <link rel="canonical" href="">
+    <script type="application/ld+json">{</script>
+  </head></html>`, before);
+  const repaired = scan(`<!doctype html><html lang="en"><head>
+    <title>Product documentation</title>
+    <meta name="description" content="Find product setup instructions">
+    <link rel="canonical" href="/documentation">
+    <script type="application/ld+json">{"@type":"WebPage"}</script>
+  </head></html>`, after);
+
+  const ruleIds = [
+    'canonical-declaration', 'document-language', 'document-title', 'json-ld-syntax', 'meta-description',
+  ];
+  assert.equal(broken.summary.fail, ruleIds.length);
+  assert.equal(repaired.summary.pass, ruleIds.length);
+
+  for (const [first, second, type, from, to] of [
+    [before, after, 'improvement', 'fail', 'pass'],
+    [after, before, 'regression', 'pass', 'fail'],
+  ]) {
+    const result = run('compare-reports', first, second);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).changes,
+      ruleIds.map((id) => ({ id, version: 1, type, from, to })));
+  }
+
+  const viewer = run('view-report', after);
+  assert.equal(viewer.status, 0, viewer.stderr);
+  assert.match(viewer.stdout, /<li>Passed: 5<\/li>/);
+  assert.match(viewer.stdout, /<li>Failed: 0<\/li>/);
+});
