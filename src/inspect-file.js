@@ -1,5 +1,7 @@
 import { createReadStream } from 'node:fs';
-import { MAX_DOCUMENT_BYTES, inspectHtml } from './static-evidence.js';
+import { MAX_DOCUMENT_BYTES } from './static-evidence.js';
+
+import { buildStaticReport } from './static-report.js';
 
 async function inspectFile(path) {
   const chunks = [];
@@ -10,12 +12,7 @@ async function inspectFile(path) {
     chunks.push(chunk);
   }
 
-  const html = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size));
-  return {
-    schemaVersion: 1,
-    scope: 'offline-static-html',
-    findings: inspectHtml(html),
-  };
+  return buildStaticReport(Buffer.concat(chunks, size));
 }
 
 try {

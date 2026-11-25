@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import ipaddr from 'ipaddr.js';
 import { normalizeScanUrl } from './scan-url.js';
+import { MAX_DOCUMENT_BYTES } from './static-evidence.js';
 
 const BLOCKED_V4 = ['192.0.0.0/24', '192.88.99.0/24', '198.18.0.0/15']
   .map((cidr) => ipaddr.parseCIDR(cidr));
@@ -58,7 +59,9 @@ export async function fetchBoundedDocument(input, { authorize, signal } = {}) {
   throw new Error('Redirect limit exceeded');
 }
 
-function requestDocument(url, pinned, signal) {
+// Low-level transport for validated destinations and controlled socket fixtures.
+// Call fetchBoundedDocument for untrusted URL input.
+export function requestDocument(url, pinned, signal) {
   const client = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
     const request = client.request(url, {
@@ -87,7 +90,7 @@ function requestDocument(url, pinned, signal) {
         let bytes = 0;
         for await (const chunk of response) {
           bytes += chunk.length;
-          if (bytes > 256 * 1024) throw new Error('Document byte limit exceeded');
+          if (bytes > MAX_DOCUMENT_BYTES) throw new Error('Document byte limit exceeded');
           chunks.push(chunk);
         }
         resolve({ url: url.href, contentType: headers['content-type'], body: Buffer.concat(chunks, bytes) });

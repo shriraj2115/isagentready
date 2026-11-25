@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import http from 'node:http';
+import test from 'node:test';
+import { requestDocument } from '../src/http-transport.js';
+import { buildStaticReport } from '../src/static-report.js';
+import { MAX_DOCUMENT_BYTES } from '../src/static-evidence.js';
+
+test('reads and bounds a controlled document over a real pinned socket', async (t) => {
+  const server = http.createServer((request, response) => {
+    assert.equal(request.headers.host, `fixture.invalid:${server.address().port}`);
+    response.setHeader('content-type', 'text/html');
+    if (request.url === '/stall') {
+      response.write('<html>');
+      return;
+    }
+    response.end(request.url === '/large'
+      ? Buffer.alloc(MAX_DOCUMENT_BYTES + 1)
+      : '<html lang="en"><title>Controlled fixture</title>');
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  await once(server, 'listening');
+  const base = `http://fixture.invalid:${server.address().port}`;
+  const pinned = { address: '127.0.0.1', family: 4 };
+  const read = (path, signal = AbortSignal.timeout(2000)) =>
+    requestDocument(new URL(path, base), pinned, signal);
+  const response = await read('/');
+  const report = buildStaticReport(response.body, { source: response.url });
+  assert.equal(report.source, base + '/');
+  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass']);
+  await assert.rejects(read('/large'), /byte limit/);
+  await assert.rejects(read('/stall', AbortSignal.timeout(150)), /abort/i);
+});

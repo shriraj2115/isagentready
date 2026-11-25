@@ -25,3 +25,7 @@ Public operation still requires a production crawler policy, isolated egress and
 ## Offline evidence report
 
 Run `node src/inspect-file.js test/fixtures/static-page.html` after installing dependencies. The command emits a versioned JSON report from bounded UTF-8 input and exits unsuccessfully on oversized or invalid data. The report carries offline scope and rule-level evidence. `npm test` passed all 14 tests, including process-level tests of the command.
+
+## Socket-level static report verification
+
+Added a shared report builder and exercised it with a controlled loopback HTTP server over a real pinned socket. The test verifies Host preservation, report scope and findings, body limits and cancellation of a stalled response. The local file command uses the same UTF-8 decoding and report construction. All 15 tests passed. Public and browser scanning remain gated on independent egress isolation and crawler policy.
