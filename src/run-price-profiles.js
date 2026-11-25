@@ -1,3 +1,4 @@
+import { benchmarkFingerprint } from './benchmark-fingerprint.js';
 import pairs from '../benchmark/price-pairs.json' with { type: 'json' };
 import cases from '../benchmark/price-profiles.json' with { type: 'json' };
 import { comparePriceProfiles } from './price-task.js';
@@ -30,6 +31,6 @@ const pairedResults = pairs.map(({ id, before, after, expected }) => {
 });
 const mismatches = [...results, ...pairedResults].filter(({ matched }) => !matched).length;
 process.stdout.write(JSON.stringify({
-  suite: 'controlled-price-profiles', version: 3, results, pairedResults, mismatches,
+  suite: 'controlled-price-profiles', version: 3, inputSha256: benchmarkFingerprint({ cases, pairs, target }), results, pairedResults, mismatches,
 }, null, 2) + '\n');
 if (mismatches) process.exitCode = 2;

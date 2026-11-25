@@ -23,7 +23,8 @@ function countMismatches(results) {
 }
 
 function validReport(report, id, exitStatus) {
-  const count = countMismatches(report?.results);
+  if (typeof report?.inputSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(report.inputSha256)) return false;
+  const count = countMismatches(report.results);
   if (count === null) return false;
   if (id !== 'price-profiles' && report.total !== report.results.length) return false;
   const paired = id === 'price-profiles' ? countMismatches(report.pairedResults) : 0;

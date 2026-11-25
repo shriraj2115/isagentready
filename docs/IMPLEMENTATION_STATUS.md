@@ -437,3 +437,13 @@ recounted mismatches, declared mismatches and child exit status. Invalid
 reports are execution errors. Controlled subprocess tests cover incomplete,
 duplicate and inconsistent output. All five suites and 61 tests passed
 locally, including the coverage gate.
+
+## Benchmark input fingerprints
+
+Each AgentBench suite emits an input SHA-256 fingerprint derived from its
+ordered fixtures, expected outcomes and task ground truth. The aggregate
+report preserves it and checks its format. Whitespace around JSON keys and
+values does not affect the fingerprint, but case order, property order and
+fixture content can. The fingerprint identifies inputs and does not attest
+to the verifier version or authenticate the run. All five suites and 62
+tests passed locally.

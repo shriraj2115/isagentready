@@ -1,3 +1,4 @@
+import { benchmarkFingerprint } from './benchmark-fingerprint.js';
 import pairs from '../benchmark/discovery-pairs.json' with { type: 'json' };
 import { verifyContactTask, verifyPrivacyTask } from './contact-task.js';
 
@@ -22,8 +23,10 @@ const results = pairs.map(({ id, task, before, after, expected }) => {
   };
 });
 
+const targets = Object.fromEntries(Object.entries(tasks).map(([id, { target }]) => [id, target]));
 const mismatches = results.filter(({ matched }) => !matched).length;
 process.stdout.write(JSON.stringify({
-  suite: 'paired-static-discovery', version: 1, total: results.length, mismatches, results,
+  suite: 'paired-static-discovery', version: 1,
+  inputSha256: benchmarkFingerprint({ pairs, targets }), total: results.length, mismatches, results,
 }, null, 2) + '\n');
 if (mismatches) process.exitCode = 2;
