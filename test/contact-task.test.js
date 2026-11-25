@@ -36,3 +36,14 @@ test('runs the controlled benchmark from a file and reports an outcome', () => {
   }
   assert.equal(spawnSync(process.execPath, ['src/run-contact-task.js']).status, 1);
 });
+
+test('the controlled suite runs all labeled cases and reports deterministic results', () => {
+  const output = spawnSync(process.execPath, ['src/run-contact-suite.js'], { encoding: 'utf8' });
+  assert.equal(output.status, 0, output.stderr);
+  const suite = JSON.parse(output.stdout);
+  assert.equal(suite.total, 10);
+  assert.equal(new Set(suite.results.map(({ id }) => id)).size, suite.total);
+  assert.equal(suite.mismatches, 0);
+  assert.deepEqual(new Set(suite.results.map(({ actual }) => actual)),
+    new Set(['success', 'mismatch', 'ambiguous', 'missing']));
+});

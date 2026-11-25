@@ -342,3 +342,13 @@ HTML-hidden and template candidates, and never navigates. It assumes an
 English label and a synthetic origin and does not reproduce computed browser
 visibility or an accessibility tree. The task is separate from the readiness
 score. All 52 tests and the coverage gate passed locally.
+
+## Controlled contact benchmark suite
+
+Run `node src/run-contact-suite.js` to evaluate ten checked-in cases and emit
+a versioned JSON result. GitHub Actions runs it on every push and pull request.
+It checks agreement with expected static-baseline outcomes, including hidden,
+script-only, external, duplicate and ambiguous candidates. The mismatch count
+is a regression measure for this fixture set. It does not estimate performance
+on real sites or contribute to the readiness score. All ten labels matched
+and all 53 tests passed locally.

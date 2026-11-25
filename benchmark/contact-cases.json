@@ -1,0 +1,12 @@
+[
+  {"id":"direct","html":"<a href='/support/contact'>Contact us</a>","expected":"success"},
+  {"id":"nested-label","html":"<a href='/support/contact'><span>CONTACT</span> us</a>","expected":"success"},
+  {"id":"same-destination-twice","html":"<a href='/support/contact'>Contact</a><a href='/support/contact'>Contact us</a>","expected":"success"},
+  {"id":"wrong-destination","html":"<a href='/support/other'>Contact</a>","expected":"mismatch"},
+  {"id":"conflicting-destinations","html":"<a href='/support/contact'>Contact</a><a href='/sales'>Contact</a>","expected":"ambiguous"},
+  {"id":"missing","html":"<a href='/support/contact'>Support</a>","expected":"missing"},
+  {"id":"hidden","html":"<nav hidden><a href='/support/contact'>Contact</a></nav>","expected":"missing"},
+  {"id":"template","html":"<template><a href='/support/contact'>Contact</a></template>","expected":"missing"},
+  {"id":"external","html":"<a href='https://outside.invalid/contact'>Contact</a>","expected":"missing"},
+  {"id":"script-only","html":"<script>document.body.innerHTML = \"<a href='/support/contact'>Contact</a>\";</script>","expected":"missing"}
+]
