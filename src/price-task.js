@@ -33,12 +33,21 @@ function collectOffers(data, prices) {
   }
 }
 
-export function verifyPriceTask(html, expected) {
-  if (Buffer.byteLength(html) > MAX_DOCUMENT_BYTES) throw new RangeError('Expected bounded HTML fixture');
+function parseFixture(html) {
+  if (typeof html !== 'string' || Buffer.byteLength(html) > MAX_DOCUMENT_BYTES) {
+    throw new RangeError('Expected bounded HTML fixture');
+  }
+  return parse(html);
+}
+
+function expectedKey(expected) {
   const target = offerKey({ ...expected, '@type': 'Offer' });
   if (target === null) throw new TypeError('Invalid expected offer');
+  return target;
+}
 
-  const nodes = [parse(html)];
+function structuredPrices(document) {
+  const nodes = [document];
   const prices = new Set();
   while (nodes.length) {
     const node = nodes.pop();
@@ -51,11 +60,11 @@ export function verifyPriceTask(html, expected) {
         continue;
       }
       collectOffers(data, prices);
-      if (prices.size > 1) return 'ambiguous';
+      if (prices.size > 1) break;
     }
     for (const child of node.childNodes ?? []) nodes.push(child);
   }
-  return priceOutcome(prices, target);
+  return prices;
 }
 
 function priceOutcome(prices, target) {
@@ -64,12 +73,8 @@ function priceOutcome(prices, target) {
   return prices.has(target) ? 'success' : 'mismatch';
 }
 
-export function verifyTextPriceTask(html, expected) {
-  if (Buffer.byteLength(html) > MAX_DOCUMENT_BYTES) throw new RangeError('Expected bounded HTML fixture');
-  const target = offerKey({ ...expected, '@type': 'Offer' });
-  if (target === null) throw new TypeError('Invalid expected offer');
-
-  const root = parse(html).childNodes.find(({ tagName }) => tagName === 'html');
+function textPrices(document) {
+  const root = document.childNodes.find(({ tagName }) => tagName === 'html');
   const body = root.childNodes.find(({ tagName }) => tagName === 'body');
   const pending = body ? [body] : [];
   const prices = new Set();
@@ -84,5 +89,29 @@ export function verifyTextPriceTask(html, expected) {
     }
     for (const child of node.childNodes ?? []) pending.push(child);
   }
-  return priceOutcome(prices, target);
+  return prices;
+}
+
+export function verifyPriceTask(html, expected) {
+  return priceOutcome(structuredPrices(parseFixture(html)), expectedKey(expected));
+}
+
+export function verifyTextPriceTask(html, expected) {
+  return priceOutcome(textPrices(parseFixture(html)), expectedKey(expected));
+}
+
+export function comparePriceProfiles(html, expected) {
+  const target = expectedKey(expected);
+  const document = parseFixture(html);
+  const text = textPrices(document);
+  const structured = structuredPrices(document);
+  let agreement = 'inconclusive';
+  if (text.size === 1 && structured.size === 1) {
+    agreement = structured.has(text.values().next().value) ? 'agree' : 'disagree';
+  }
+  return {
+    text: priceOutcome(text, target),
+    structured: priceOutcome(structured, target),
+    agreement,
+  };
 }

@@ -400,3 +400,12 @@ infer CSS visibility, merge text split by elements, or interpret localized
 price formats. Each profile is checked against the same fixture ground truth
 and produces its own outcome. All six pairs and all 59 tests passed locally.
 The profile suite is configured in CI and does not affect readiness scoring.
+
+## Price agreement independent of ground truth
+
+Price profile suite version 2 reports agreement independently from each
+profile's expected-answer outcome. Agreement requires one normalized
+price/currency pair from each profile. Missing or ambiguous evidence is
+inconclusive. Both profiles now share one parsed HTML document per fixture.
+The suite includes both-wrong cases with matching and different values.
+All eight fixtures and all 59 tests passed locally.

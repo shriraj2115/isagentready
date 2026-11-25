@@ -1,8 +1,10 @@
 [
-  {"id":"agreement","text":"<p>USD 49.00</p>","price":"49","currency":"USD","expected":["success","success"]},
-  {"id":"displayed-disagreement","text":"<p>EUR 49.00</p>","price":"49","currency":"USD","expected":["mismatch","success"]},
-  {"id":"structured-disagreement","text":"<p>USD 49</p>","price":"59","currency":"USD","expected":["success","mismatch"]},
-  {"id":"multiple-displayed-values","text":"<p>USD 49</p><p>USD 59</p>","price":"49","currency":"USD","expected":["ambiguous","success"]},
-  {"id":"hidden-markup","text":"<section hidden><p>USD 49</p></section>","price":"49","currency":"USD","expected":["missing","success"]},
-  {"id":"unstructured","text":"<p>USD 49</p>","expected":["success","missing"]}
+  {"id":"agreement","text":"<p>USD 49.00</p>","price":"49","currency":"USD","expected":["success","success"],"expectedAgreement":"agree"},
+  {"id":"displayed-disagreement","text":"<p>EUR 49.00</p>","price":"49","currency":"USD","expected":["mismatch","success"],"expectedAgreement":"disagree"},
+  {"id":"structured-disagreement","text":"<p>USD 49</p>","price":"59","currency":"USD","expected":["success","mismatch"],"expectedAgreement":"disagree"},
+  {"id":"multiple-displayed-values","text":"<p>USD 49</p><p>USD 59</p>","price":"49","currency":"USD","expected":["ambiguous","success"],"expectedAgreement":"inconclusive"},
+  {"id":"hidden-markup","text":"<section hidden><p>USD 49</p></section>","price":"49","currency":"USD","expected":["missing","success"],"expectedAgreement":"inconclusive"},
+  {"id":"unstructured","text":"<p>USD 49</p>","expected":["success","missing"],"expectedAgreement":"inconclusive"},
+  {"id":"both-wrong-agree","text":"<p>USD 59</p>","price":"59.00","currency":"USD","expected":["mismatch","mismatch"],"expectedAgreement":"agree"},
+  {"id":"both-wrong-disagree","text":"<p>USD 59</p>","price":"69","currency":"USD","expected":["mismatch","mismatch"],"expectedAgreement":"disagree"}
 ]

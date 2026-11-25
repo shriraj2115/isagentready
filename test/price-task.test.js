@@ -42,8 +42,11 @@ test('compares static text and structured declarations independently', () => {
   const run = spawnSync(process.execPath, ['src/run-price-profiles.js'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const { results, mismatches } = JSON.parse(run.stdout);
-  assert.equal(results.length, 6);
+  assert.equal(results.length, 8);
   assert.equal(mismatches, 0);
+  const wrong = results.filter(({ text, structured }) => text === 'mismatch' && structured === 'mismatch');
+  assert.deepEqual(wrong.map(({ agreement }) => agreement), ['agree', 'disagree']);
+  assert.equal(results.find(({ id }) => id === 'multiple-displayed-values').agreement, 'inconclusive');
   assert.ok(results.some(({ text, structured }) => text === 'mismatch' && structured === 'success'));
   assert.ok(results.some(({ text, structured }) => text === 'success' && structured === 'mismatch'));
   assert.equal(verifyTextPriceTask('<template>USD 49</template><style>USD 49</style>', target), 'missing');
