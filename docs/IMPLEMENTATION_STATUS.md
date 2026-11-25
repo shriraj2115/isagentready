@@ -332,3 +332,13 @@ provide publisher authentication or protection from intentional replacement.
 
 All 49 tests passed, including a persisted-report corruption test covering
 display, comparison and download. Coverage was 98.57% line and 96.60% branch.
+
+## Controlled task benchmark
+
+Run `node src/run-contact-task.js test/fixtures/contact-task.html /support/contact`
+to evaluate the deterministic static contact-link baseline against a known
+destination. It reports success, mismatch, missing or ambiguous, ignores
+HTML-hidden and template candidates, and never navigates. It assumes an
+English label and a synthetic origin and does not reproduce computed browser
+visibility or an accessibility tree. The task is separate from the readiness
+score. All 52 tests and the coverage gate passed locally.

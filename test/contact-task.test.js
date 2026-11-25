@@ -1,0 +1,38 @@
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { locateContactLink, verifyContactTask } from '../src/contact-task.js';
+
+test('verifies a known destination without following links', () => {
+  const expected = '/support/contact';
+  const contact = '<a href="/support/contact"><span>Contact</span> us</a>';
+  assert.equal(verifyContactTask(contact, expected), 'success');
+  assert.equal(verifyContactTask(contact, '/wrong'), 'mismatch');
+  assert.equal(verifyContactTask(contact + '<a href="/other">Contact</a>', expected), 'ambiguous');
+  assert.equal(verifyContactTask(contact + contact, expected), 'success');
+  assert.equal(verifyContactTask('<a href="/help">Help</a>', expected), 'missing');
+});
+
+test('ignores hidden, inert, malformed and out-of-scope links', () => {
+  const html = `<section hidden><a href="/secret">Contact us</a></section>
+    <a aria-hidden="true" href="/secret">Contact</a>
+    <template><a href="/secret">Contact</a></template>
+    <a href="/wrong">Contact<style> ignored</style> information</a>
+    <a href="https://other.invalid/contact">Contact</a>
+    <a href="http://[">Contact</a><a>Contact</a>
+    <a href="https://user@fixture.invalid/contact">Contact</a>`;
+  assert.deepEqual(locateContactLink(html), []);
+  assert.throws(() => locateContactLink(null), RangeError);
+});
+
+test('runs the controlled benchmark from a file and reports an outcome', () => {
+  for (const [expected, status, outcome] of [
+    ['/support/contact', 0, 'success'], ['/missing', 2, 'mismatch'],
+  ]) {
+    const result = spawnSync(process.execPath, ['src/run-contact-task.js',
+      'test/fixtures/contact-task.html', expected], { encoding: 'utf8' });
+    assert.equal(result.status, status, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { task: 'locate-contact-link', version: 1, outcome });
+  }
+  assert.equal(spawnSync(process.execPath, ['src/run-contact-task.js']).status, 1);
+});
