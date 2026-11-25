@@ -302,3 +302,12 @@ available when the scanner restarts with the same report directory. This is
 local filesystem history for a trusted operator. The process test verifies
 the empty state, saving and reopening, restart, ordering and the 20-item cap.
 All 48 tests and the coverage gate passed locally.
+
+## Compare from local history
+
+The local scanner home page offers Before and After selectors when two or
+more reports are available. The comparison route loads only valid report IDs
+and uses the same rule comparison as the CLI. Operators choose comparable
+captures. The HTTP integration test scans a fixture twice with a title change,
+restarts the service, renders the regression, and checks invalid and missing
+report IDs. All 48 tests and the coverage gate passed locally.

@@ -1,3 +1,5 @@
+import { comparisonHtml } from './comparison-html.js';
+import { compareReports } from './report-comparison.js';
 import { randomUUID } from 'node:crypto';
 import { opendir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -28,11 +30,22 @@ async function renderIndex(directory) {
     return `<li><a href="/reports/${id}">Report ${id.slice(0, 8)}</a> <time datetime="${timestamp}">${timestamp}</time></li>`;
   });
   const history = items.length ? `<ul>${items.join('')}</ul>` : '<p>No saved reports yet.</p>';
+  const options = recent.map(({ id, saved }) =>
+    `<option value="${id}">${new Date(saved).toISOString()} · ${id.slice(0, 8)}</option>`).join('');
+  const compareForm = recent.length >= 2 ? `<form method="get" action="/compare">
+<label>Before <select name="before" required><option value="">Select report</option>${options}</select></label>
+<label>After <select name="after" required><option value="">Select report</option>${options}</select></label>
+<button>Compare reports</button></form>` : '';
   return reportPage('IsAgentReady local scanner', `<h1>IsAgentReady local scanner</h1>
 <p>Scan the HTML fixture configured by the operator.</p>
 <form method="post" action="/reports"><button>Scan fixture</button></form>
-<section aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}</section>`,
+<section aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section>`,
   { formAction: "'self'" });
+}
+
+async function loadReport(directory, id) {
+  const bytes = await readBoundedFile(join(directory, id + '.json'), 256 * 1024);
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 }
 
 export function createLocalReportServer({ fixture, directory }) {
@@ -65,11 +78,19 @@ export function createLocalReportServer({ fixture, directory }) {
           scanning = false;
         }
       }
+      if (request.method === 'GET' && request.url.startsWith('/compare?')) {
+        const query = new URLSearchParams(request.url.slice('/compare?'.length));
+        const ids = ['before', 'after'].map((key) => query.get(key));
+        if (query.size !== 2 || ids.some((id) => !reportFile.test(id + '.json'))) {
+          return send(400, 'Select two saved reports.');
+        }
+        const [before, after] = await Promise.all(ids.map((id) => loadReport(directory, id)));
+        return send(200, comparisonHtml(compareReports(before, after)), 'text/html');
+      }
       const path = request.url.startsWith('/reports/') ? request.url.slice('/reports/'.length) : '';
       const id = reportFile.exec(path + '.json')?.[1];
       if (request.method !== 'GET' || !id) return send(404, 'Report not found.');
-      const bytes = await readBoundedFile(join(directory, id + '.json'), 256 * 1024);
-      const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      const report = await loadReport(directory, id);
       return send(200, renderReport(report), 'text/html');
     } catch (error) {
       return send(error.code === 'ENOENT' && request.method === 'GET' ? 404 : 500,

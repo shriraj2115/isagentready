@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -10,9 +10,11 @@ import test from 'node:test';
 test('local service scans, persists and reopens a report across a restart', { timeout: 10000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'iar-local-reports-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
+  const fixture = join(directory, 'page.html');
+  await copyFile('test/fixtures/regression-baseline.html', fixture);
   const start = async () => {
     const processHandle = spawn(process.execPath, [
-      'src/serve-fixture.js', 'test/fixtures/regression-baseline.html', directory,
+      'src/serve-fixture.js', fixture, directory,
     ]);
     const exited = once(processHandle, 'exit');
     const stop = async () => {
@@ -37,7 +39,7 @@ test('local service scans, persists and reopens a report across a restart', { ti
   assert.equal((await fetch(new URL('/reports', first.url), {
     method: 'POST', headers: { origin: 'https://outside.invalid' },
   })).status, 403);
-  assert.deepEqual(await readdir(directory), []);
+  assert.deepEqual(await readdir(directory), ['page.html']);
 
   const result = await fetch(new URL('/reports', first.url), {
     method: 'POST', headers: { origin: first.url.origin }, redirect: 'manual',
@@ -45,7 +47,14 @@ test('local service scans, persists and reopens a report across a restart', { ti
   assert.equal(result.status, 303);
   const location = result.headers.get('location');
   assert.match(location, /^\/reports\/[0-9a-f-]{36}$/);
-  assert.deepEqual(await readdir(directory), [location.split('/').at(-1) + '.json']);
+  assert.deepEqual(await readdir(directory), [location.split('/').at(-1) + '.json', 'page.html']);
+  await writeFile(fixture, '<html lang="en"><main>Updated page</main>');
+  const secondResult = await fetch(new URL('/reports', first.url), {
+    method: 'POST', headers: { origin: first.url.origin }, redirect: 'manual',
+  });
+  assert.equal(secondResult.status, 303);
+  const secondLocation = secondResult.headers.get('location');
+  const ids = [location, secondLocation].map((path) => path.split('/').at(-1));
   await first.stop();
 
   await writeFile(join(directory, 'notes.json'), '{}');
@@ -59,6 +68,17 @@ test('local service scans, persists and reopens a report across a restart', { ti
   const restarted = await start();
   const history = await (await fetch(restarted.url)).text();
   assert.match(history, /Recent reports/);
+  assert.match(history, /Compare reports/);
+  const compare = new URL('/compare', restarted.url);
+  compare.search = new URLSearchParams({ before: ids[0], after: ids[1] });
+  const comparison = await fetch(compare);
+  assert.equal(comparison.status, 200);
+  const html = await comparison.text();
+  assert.match(html, /<h2>document-title<\/h2>\s*<p>Regression<\/p>/);
+  compare.searchParams.set('before', '../notes');
+  assert.equal((await fetch(compare)).status, 400);
+  compare.searchParams.set('before', 'ffffffff-ffff-ffff-ffff-ffffffffffff');
+  assert.equal((await fetch(compare)).status, 404);
   assert.ok(history.includes(`href="${location}"`));
   assert.equal([...history.matchAll(/href="\/reports\//g)].length, 20);
   assert.ok(history.indexOf(location) < history.indexOf(oldReportIds.at(-1)));
