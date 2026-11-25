@@ -66,12 +66,20 @@ function compare(before, after) {
 
 try {
   const args = process.argv.slice(2);
-  const html = args[0] === '--html';
-  const paths = html ? args.slice(1) : args;
-  if (paths.length !== 2) throw new Error('Usage: node src/compare-reports.js [--html] <before.json> <after.json>');
-  const [before, after] = await Promise.all(paths.map(readReport));
+  const options = new Set();
+  while (args[0] === '--html' || args[0] === '--fail-on-regression') {
+    options.add(args.shift());
+  }
+  if (args.length !== 2) {
+    throw new Error('Usage: node src/compare-reports.js [--html] [--fail-on-regression] <before.json> <after.json>');
+  }
+  const [before, after] = await Promise.all(args.map(readReport));
   const comparison = compare(before, after);
-  process.stdout.write(html ? comparisonHtml(comparison) : JSON.stringify(comparison, null, 2) + '\n');
+  process.stdout.write(options.has('--html') ? comparisonHtml(comparison) : JSON.stringify(comparison, null, 2) + '\n');
+  if (options.has('--fail-on-regression') &&
+      comparison.changes.some(({ type }) => type === 'regression')) {
+    process.exitCode = 2;
+  }
 } catch (error) {
   process.stderr.write(error.message + '\n');
   process.exitCode = 1;

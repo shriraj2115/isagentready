@@ -172,3 +172,31 @@ test('HTML comparison renders all change types, escapes input and shows an empty
   assert.equal(empty.status, 0, empty.stderr);
   assert.match(empty.stdout, /No changes detected/);
 });
+
+test('regression gate preserves output and distinguishes regressions from invalid inputs', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'iar-regression-gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const page = join(dir, 'page.html');
+  const before = join(dir, 'before.json');
+  const after = join(dir, 'after.json');
+  for (const [html, path] of [['<title>Good</title>', before], ['<title></title>', after]]) {
+    writeFileSync(page, html);
+    const scan = run('inspect-file', page, path);
+    assert.equal(scan.status, 0, scan.stderr);
+  }
+  const ungated = run('compare-reports', before, after);
+  const gated = run('compare-reports', '--fail-on-regression', before, after);
+  assert.equal(ungated.status, 0);
+  assert.equal(gated.status, 2);
+  assert.equal(gated.stdout, ungated.stdout);
+  const html = run('compare-reports', '--fail-on-regression', '--html', before, after);
+  assert.equal(html.status, 2);
+  assert.match(html.stdout, /<p>Regression<\/p>/);
+  for (const baseline of [before, after]) {
+    assert.equal(run('compare-reports', '--fail-on-regression', baseline, before).status, 0);
+  }
+  writeFileSync(after, '{}');
+  const invalid = run('compare-reports', '--fail-on-regression', before, after);
+  assert.equal(invalid.status, 1);
+  assert.equal(invalid.stdout, '');
+});

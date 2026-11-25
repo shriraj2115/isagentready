@@ -219,3 +219,13 @@ for a standalone view of saved report changes. The default JSON output remains
 available. Both HTML views share the same escaping and restrictive policy.
 Tests cover all change types, escaped input and the empty result. All 42
 tests and the coverage gate passed locally.
+
+## Report regression gate
+
+Run `node src/compare-reports.js --fail-on-regression before.json after.json`
+to fail automation on a pass-to-fail change for the same rule version. Exit
+status is 2 for detected regressions, 1 for invalid input, and 0 for a valid
+comparison without regressions. JSON or optional HTML output remains available
+when the gate fails. The gate is available to CI callers using controlled or
+offline reports. All six comparison tests and 43 full-suite tests passed,
+with 98.33% line and 96.28% branch coverage.
