@@ -11,9 +11,12 @@ function render(report) {
   if (report?.schemaVersion !== 1 || !scopes.has(report.scope) || !Array.isArray(report.findings)) {
     throw new Error('Unsupported report format');
   }
+  const counts = new Map([['pass', 0], ['fail', 0], ['not-applicable', 0]]);
   const findings = report.findings.map((finding) => {
     const fields = [finding?.id, finding?.status, finding?.evidence?.locator, finding?.remediation];
     if (!fields.every((field) => typeof field === 'string')) throw new Error('Invalid finding');
+    if (!counts.has(finding.status)) throw new Error('Unsupported finding status');
+    counts.set(finding.status, counts.get(finding.status) + 1);
     const [id, status, locator, remediation] = fields.map(escape);
     const observation = finding.evidence.observation;
     if (observation !== undefined && typeof observation !== 'string') throw new Error('Invalid observation');
@@ -35,6 +38,11 @@ h2 { margin: 0; font-size: 1.125rem; }
 <main>
 <h1>IsAgentReady report</h1>
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
+<ul aria-label="Finding summary">
+<li>Passed: ${counts.get('pass')}</li>
+<li>Failed: ${counts.get('fail')}</li>
+<li>Not applicable: ${counts.get('not-applicable')}</li>
+</ul>
 ${findings.join('\n')}
 </main>
 </html>\n`;

@@ -82,6 +82,9 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   const view = spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
   assert.equal(view.status, 0, view.stderr);
   assert.match(view.stdout, /Controlled HTTP fixture/);
+  assert.match(view.stdout, /<li>Passed: 1<\/li>/);
+  assert.match(view.stdout, /<li>Failed: 2<\/li>/);
+  assert.match(view.stdout, /<li>Not applicable: 1<\/li>/);
   assert.match(view.stdout, /<h2>document-language<\/h2><p>fail/);
   assert.match(view.stdout, /<h2>document-title<\/h2><p>pass/);
   assert.match(view.stdout, /<h2>canonical-declaration<\/h2><p>not-applicable/);
@@ -99,6 +102,7 @@ test('viewer rejects unsupported versions and malformed finding fields', (t) => 
     { ...base, scope: 'unknown' },
     { ...base, findings: null },
     { ...base, findings: [null] },
+    { ...base, findings: [{ id: 'rule', status: 'unknown', evidence: { locator: 'head' }, remediation: 'fix' }] },
     { ...base, findings: [{ id: 'rule', status: 'fail', evidence: { locator: 'head', observation: 1 }, remediation: 'fix' }] },
   ]) {
     writeFileSync(path, JSON.stringify(report));

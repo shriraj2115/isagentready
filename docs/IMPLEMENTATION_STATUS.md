@@ -150,3 +150,12 @@ same check on push and pull requests using Node 24 and the npm lockfile.
 The workflow uses pinned actions and read-only repository permissions.
 A clean `npm ci --ignore-scripts` and the coverage command passed locally
 with 35 tests, 97.65% line coverage and 94.15% branch coverage.
+
+## Report finding summary
+
+The HTML viewer derives pass, fail and not-applicable counts from its
+validated findings. Reports with unknown statuses are rejected so the displayed
+totals reconcile. The controlled HTTP-to-report test verifies the actual HTML
+summary. Five targeted tests and all 35 full-suite tests passed. The coverage
+gate measured 97.69% line and 94.15% branch coverage. These are finding counts.
+The Agent Readiness Index remains pending.
