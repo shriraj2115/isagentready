@@ -50,6 +50,23 @@ function jsonLdObservation(root) {
   return found ? 'parseable-json' : 'absent';
 }
 
+function mainObservation(body) {
+  const pending = [body];
+  let count = 0;
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+        (attr(node, 'hidden') !== undefined ||
+          attr(node, 'aria-hidden')?.trim().toLowerCase() === 'true')) continue;
+    if (node.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+        (node.tagName === 'main' || attr(node, 'role')?.trim().toLowerCase() === 'main')) {
+      if (++count > 1) return 'multiple-declarations';
+    }
+    for (const child of node.childNodes ?? []) pending.push(child);
+  }
+  return count ? 'nonempty' : 'missing-or-empty';
+}
+
 /**
  * Extract bounded, static HTML observations without executing code or
  * retaining page content. The caller supplies bytes already decoded as UTF-8.
@@ -63,6 +80,7 @@ export function inspectHtml(html) {
   const document = parse(html);
   const root = document.childNodes.find((node) => node.tagName === 'html');
   const head = root.childNodes.find((node) => node.tagName === 'head');
+  const body = root.childNodes.find((node) => node.tagName === 'body' || node.tagName === 'frameset');
   const description = { count: 0 };
   const canonical = { count: 0 };
   let title;
@@ -92,5 +110,7 @@ export function inspectHtml(html) {
       'Declare one nonempty canonical link in the document head when this page has a preferred URL.'),
     finding('json-ld-syntax', 'script[type="application/ld+json"]', jsonLdObservation(root),
       'Use valid JSON with an object or array at the top level for each JSON-LD block.'),
+    finding('main-landmark', 'body main, body [role="main"]', mainObservation(body),
+      'Identify one primary content region with a main element or an explicit main role.'),
   ];
 }

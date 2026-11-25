@@ -15,7 +15,7 @@ test('generates an offline evidence report from a controlled HTML fixture', () =
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.scope, 'offline-static-html');
-  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass', 'fail', 'not-applicable', 'not-applicable']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['pass', 'pass', 'fail', 'not-applicable', 'not-applicable', 'pass']);
   assert.equal(result.stdout.includes('Fixture title'), false);
 });
 
@@ -54,7 +54,7 @@ test('saves and reopens a report and preserves an existing destination', (t) => 
   writeFileSync(destination, JSON.stringify(report));
   const legacy = view();
   assert.equal(legacy.status, 0, legacy.stderr);
-  assert.match(legacy.stdout, /<li>Passed: 2<\/li>/);
+  assert.match(legacy.stdout, /<li>Passed: 3<\/li>/);
   report.findings[0].remediation = '<script>alert(1)</script>';
   writeFileSync(destination, JSON.stringify(report));
   const escaped = view();
@@ -81,15 +81,15 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   const report = JSON.parse(readFileSync(destination, 'utf8'));
   assert.equal(report.scope, 'single-http-document');
   assert.equal(report.controlledFixture, true);
-  assert.deepEqual(report.summary, { version: 1, pass: 1, fail: 3, 'not-applicable': 1 });
+  assert.deepEqual(report.summary, { version: 1, pass: 1, fail: 4, 'not-applicable': 1 });
   assert.match(report.source, /^http:\/\/127\.0\.0\.1:\d+\/fixture$/);
-  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass', 'fail', 'not-applicable', 'fail']);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass', 'fail', 'not-applicable', 'fail', 'fail']);
 
   const view = spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
   assert.equal(view.status, 0, view.stderr);
   assert.match(view.stdout, /Controlled HTTP fixture/);
   assert.match(view.stdout, /<li>Passed: 1<\/li>/);
-  assert.match(view.stdout, /<li>Failed: 3<\/li>/);
+  assert.match(view.stdout, /<li>Failed: 4<\/li>/);
   assert.match(view.stdout, /<li>Not applicable: 1<\/li>/);
   assert.match(view.stdout, /<h2>document-language<\/h2><p>fail/);
   assert.match(view.stdout, /<h2>document-title<\/h2><p>pass/);

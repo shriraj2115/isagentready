@@ -246,3 +246,13 @@ rules. For intentionally changed rules or evidence, regenerate the expected
 report and review its diff in the same commit. The existing regression-only
 flag retains its exit behavior. All 44 tests passed locally with 98.34% line
 and 96.28% branch coverage.
+
+## Main content declarations
+
+Added a static check for one main element or explicit main role. It ignores
+template content and subtrees hidden by HTML hidden or aria-hidden markup.
+This checks declarations from parsed HTML. Computed CSS, role conflict
+resolution and the rendered accessibility tree remain outside its scope.
+The repaired fixture now verifies six improvements end to end, and the
+strict CI baseline includes the new rule. All 45 tests passed locally,
+with 98.39% line and 96.58% branch coverage.

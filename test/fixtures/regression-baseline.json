@@ -3,7 +3,7 @@
   "scope": "offline-static-html",
   "summary": {
     "version": 1,
-    "pass": 5,
+    "pass": 6,
     "fail": 0,
     "not-applicable": 0
   },
@@ -67,6 +67,18 @@
         "observation": "parseable-json"
       },
       "remediation": "Use valid JSON with an object or array at the top level for each JSON-LD block."
+    },
+    {
+      "id": "main-landmark",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "pass",
+      "evidence": {
+        "locator": "body main, body [role=\"main\"]",
+        "observation": "nonempty"
+      },
+      "remediation": "Identify one primary content region with a main element or an explicit main role."
     }
   ]
 }

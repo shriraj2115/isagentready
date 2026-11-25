@@ -5,14 +5,14 @@ import { inspectHtml, MAX_DOCUMENT_BYTES } from '../src/static-evidence.js';
 test('records deterministic structural observations and omits raw page values', () => {
   const html = '<html lang="en"><head><title>Private sample title</title></head></html>';
   const result = inspectHtml(html);
-  assert.deepEqual(result.map(({status}) => status), ['pass', 'pass', 'fail', 'not-applicable', 'not-applicable']);
+  assert.deepEqual(result.map(({status}) => status), ['pass', 'pass', 'fail', 'not-applicable', 'not-applicable', 'fail']);
   assert.deepEqual(inspectHtml(html), result);
   assert.equal(JSON.stringify(result).includes('Private sample title'), false);
 });
 
 test('ignores title markup inside script and template content', () => {
   const html = '<html lang=" "><head><script>"<title>Fake</title>"</script><template><title>Fake</title></template></head>';
-  assert.deepEqual(inspectHtml(html).map(({status}) => status), ['fail', 'fail', 'fail', 'not-applicable', 'not-applicable']);
+  assert.deepEqual(inspectHtml(html).map(({status}) => status), ['fail', 'fail', 'fail', 'not-applicable', 'not-applicable', 'fail']);
 });
 
 test('requires nonempty title content', () => {
@@ -53,4 +53,14 @@ test('classifies JSON-LD syntax across head and body without storing data', () =
   assert.equal(check(block('null')).evidence.observation, 'invalid-json-ld-container');
   assert.equal(check(block('')).status, 'fail');
   assert.equal(check('<template>' + block('{') + '</template>').status, 'not-applicable');
+});
+
+test('detects declared main regions and ignores hidden or inert template content', () => {
+  const main = (html) => inspectHtml(html).find(({ id }) => id === 'main-landmark');
+  assert.equal(main('<main>Primary</main>').status, 'pass');
+  assert.equal(main('<div role="main">Primary</div>').status, 'pass');
+  assert.equal(main('<main>One</main><div role="main">Two</div>').evidence.observation,
+    'multiple-declarations');
+  assert.equal(main('<section hidden><main>Hidden</main></section><main>Primary</main>').status, 'pass');
+  assert.equal(main('<div aria-hidden="true"><div role="main">Hidden</div></div><template><main>Template</main></template>').status, 'fail');
 });

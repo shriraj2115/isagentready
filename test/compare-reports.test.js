@@ -91,10 +91,10 @@ test('verifies controlled HTTP repairs and their reverse across every static rul
     <meta name="description" content="Find product setup instructions">
     <link rel="canonical" href="/documentation">
     <script type="application/ld+json">{"@type":"WebPage"}</script>
-  </head></html>`, after);
+  </head><body><main>Setup instructions</main></body></html>`, after);
 
   const ruleIds = [
-    'canonical-declaration', 'document-language', 'document-title', 'json-ld-syntax', 'meta-description',
+    'canonical-declaration', 'document-language', 'document-title', 'json-ld-syntax', 'main-landmark', 'meta-description',
   ];
   assert.equal(broken.summary.fail, ruleIds.length);
   assert.equal(repaired.summary.pass, ruleIds.length);
@@ -111,7 +111,7 @@ test('verifies controlled HTTP repairs and their reverse across every static rul
 
   const viewer = run('view-report', after);
   assert.equal(viewer.status, 0, viewer.stderr);
-  assert.match(viewer.stdout, /<li>Passed: 5<\/li>/);
+  assert.match(viewer.stdout, /<li>Passed: 6<\/li>/);
   assert.match(viewer.stdout, /<li>Failed: 0<\/li>/);
 });
 
