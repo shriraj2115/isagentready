@@ -21,3 +21,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run test:coverage
+      - name: Check the static scanner against its fixture baseline
+        run: |
+          report_dir=$(mktemp -d)
+          trap 'rm -rf "$report_dir"' EXIT
+          node src/inspect-file.js test/fixtures/regression-baseline.html "$report_dir/current.json"
+          node src/compare-reports.js --fail-on-regression test/fixtures/regression-baseline.json "$report_dir/current.json"

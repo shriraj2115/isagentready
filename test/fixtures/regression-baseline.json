@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "scope": "offline-static-html",
+  "summary": {
+    "version": 1,
+    "pass": 5,
+    "fail": 0,
+    "not-applicable": 0
+  },
+  "findings": [
+    {
+      "id": "document-language",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "pass",
+      "evidence": {
+        "locator": "html[lang]",
+        "observation": "nonempty"
+      },
+      "remediation": "Declare the document language on the html element."
+    },
+    {
+      "id": "document-title",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "pass",
+      "evidence": {
+        "locator": "head > title",
+        "observation": "nonempty"
+      },
+      "remediation": "Provide a descriptive title in the document head."
+    },
+    {
+      "id": "meta-description",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "pass",
+      "evidence": {
+        "locator": "head > meta[name=\"description\"]",
+        "observation": "nonempty"
+      },
+      "remediation": "Provide one nonempty meta description in the document head."
+    },
+    {
+      "id": "canonical-declaration",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "pass",
+      "evidence": {
+        "locator": "head > link[rel~=\"canonical\"]",
+        "observation": "nonempty"
+      },
+      "remediation": "Declare one nonempty canonical link in the document head when this page has a preferred URL."
+    },
+    {
+      "id": "json-ld-syntax",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "pass",
+      "evidence": {
+        "locator": "script[type=\"application/ld+json\"]",
+        "observation": "parseable-json"
+      },
+      "remediation": "Use valid JSON with an object or array at the top level for each JSON-LD block."
+    }
+  ]
+}

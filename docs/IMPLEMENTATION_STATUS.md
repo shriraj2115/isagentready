@@ -229,3 +229,11 @@ comparison without regressions. JSON or optional HTML output remains available
 when the gate fails. The gate is available to CI callers using controlled or
 offline reports. All six comparison tests and 43 full-suite tests passed,
 with 98.33% line and 96.28% branch coverage.
+
+## Fixture baseline in CI
+
+GitHub Actions now scans a checked-in HTML fixture and compares its findings
+against the checked-in expected report. All five rules pass in the baseline.
+A pass-to-fail change at the same rule version fails the workflow. Rule
+version changes appear in the comparison for review. The fixture comparison
+and the full 43-test coverage gate passed locally.
