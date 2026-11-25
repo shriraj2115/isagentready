@@ -409,3 +409,13 @@ price/currency pair from each profile. Missing or ambiguous evidence is
 inconclusive. Both profiles now share one parsed HTML document per fixture.
 The suite includes both-wrong cases with matching and different values.
 All eight fixtures and all 59 tests passed locally.
+
+## Paired price profile outcomes
+
+Price profile suite version 3 compares six labeled before-and-after pairs
+under the same ground truth. It distinguishes improvements and regressions
+in the number of successful profiles, newly agreeing profiles without a
+correctness gain, other outcome changes and unchanged results. The suite
+reuses previously evaluated fixtures and runs in the existing CI step.
+All six pairs and all 59 tests passed locally. This verifies controlled
+outcome classification and does not establish performance on live sites.

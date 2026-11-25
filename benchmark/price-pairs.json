@@ -1,0 +1,8 @@
+[
+  {"id":"fix-structured-price","before":"structured-disagreement","after":"agreement","expected":"repair"},
+  {"id":"fix-displayed-currency","before":"displayed-disagreement","after":"agreement","expected":"repair"},
+  {"id":"remove-valid-structured-offer","before":"agreement","after":"unstructured","expected":"regression"},
+  {"id":"agree-on-wrong-price","before":"both-wrong-disagree","after":"both-wrong-agree","expected":"agreement-only"},
+  {"id":"shift-failure-between-profiles","before":"structured-disagreement","after":"displayed-disagreement","expected":"changed-outcome"},
+  {"id":"preserve-correct-price","before":"agreement","after":"agreement","expected":"unchanged"}
+]

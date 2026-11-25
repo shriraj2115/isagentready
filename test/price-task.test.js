@@ -41,7 +41,10 @@ test('reads arrays and nested graph containers without treating unrelated offers
 test('compares static text and structured declarations independently', () => {
   const run = spawnSync(process.execPath, ['src/run-price-profiles.js'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  const { results, mismatches } = JSON.parse(run.stdout);
+  const { version, results, pairedResults, mismatches } = JSON.parse(run.stdout);
+  assert.equal(version, 3);
+  assert.deepEqual(pairedResults.map(({ transition }) => transition),
+    ['repair', 'repair', 'regression', 'agreement-only', 'changed-outcome', 'unchanged']);
   assert.equal(results.length, 8);
   assert.equal(mismatches, 0);
   const wrong = results.filter(({ text, structured }) => text === 'mismatch' && structured === 'mismatch');
