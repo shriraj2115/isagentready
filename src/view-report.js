@@ -31,7 +31,7 @@ h2 { margin: 0; font-size: 1.125rem; }
 </style>
 <main>
 <h1>IsAgentReady report</h1>
-<p>${scopes.get(report.scope)} · ${findings.length} findings</p>
+<p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
 ${findings.join('\n')}
 </main>
 </html>\n`;

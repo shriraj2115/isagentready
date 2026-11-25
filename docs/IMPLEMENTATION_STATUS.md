@@ -45,3 +45,16 @@ The offline JSON stdout interface remains available without an output argument.
 `npm test` passed all 16 tests, including save/reopen, overwrite protection,
 malformed JSON rejection and escaping. This slice uses local files. Database-backed
 reports, access control, and the authorized URL-to-report service remain pending.
+
+## Controlled HTTP-to-report workflow
+
+Run `node src/scan-controlled-fixture.js test/fixtures/static-page.html report.json`
+with a new report destination, then `node src/view-report.js report.json > report.html`.
+The command serves only the supplied HTML on an ephemeral IPv4 loopback socket,
+acquires it through the bounded HTTP reader, and saves the resulting report with
+explicit fixture provenance. It accepts a file path and creates the destination
+internally. The viewer identifies fixture-derived evidence.
+
+All 17 tests passed, including the command-to-report workflow with one passing
+and one failing rule. User-supplied URL acquisition, independent worker egress
+isolation, browser capture and an ARI score remain outside this slice.

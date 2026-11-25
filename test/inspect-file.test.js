@@ -62,3 +62,25 @@ test('saves and reopens a report and preserves an existing destination', (t) => 
   assert.equal(malformed.status, 1);
   assert.equal(malformed.stdout, '');
 });
+
+test('scans a controlled HTTP fixture, saves the report and renders its provenance', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'isagentready-http-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const fixture = join(directory, 'fixture.html');
+  const destination = join(directory, 'report.json');
+  writeFileSync(fixture, '<!doctype html><title>Fixture title</title>');
+
+  const scan = spawnSync(process.execPath, ['src/scan-controlled-fixture.js', fixture, destination],
+    { encoding: 'utf8', timeout: 5000 });
+  assert.equal(scan.status, 0, scan.stderr);
+  const report = JSON.parse(readFileSync(destination, 'utf8'));
+  assert.equal(report.scope, 'single-http-document');
+  assert.equal(report.controlledFixture, true);
+  assert.match(report.source, /^http:\/\/127\.0\.0\.1:\d+\/fixture$/);
+  assert.deepEqual(report.findings.map(({ status }) => status), ['fail', 'pass']);
+
+  const view = spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
+  assert.equal(view.status, 0, view.stderr);
+  assert.match(view.stdout, /Controlled HTTP fixture/);
+  assert.doesNotMatch(view.stdout, /Fixture title/);
+});
