@@ -1,3 +1,4 @@
+import { comparisonHtml } from './comparison-html.js';
 import { readBoundedFile } from './report-file.js';
 
 const statuses = new Set(['pass', 'fail', 'not-applicable']);
@@ -64,9 +65,13 @@ function compare(before, after) {
 }
 
 try {
-  if (process.argv.length !== 4) throw new Error('Usage: node src/compare-reports.js <before.json> <after.json>');
-  const [before, after] = await Promise.all(process.argv.slice(2).map(readReport));
-  process.stdout.write(JSON.stringify(compare(before, after), null, 2) + '\n');
+  const args = process.argv.slice(2);
+  const html = args[0] === '--html';
+  const paths = html ? args.slice(1) : args;
+  if (paths.length !== 2) throw new Error('Usage: node src/compare-reports.js [--html] <before.json> <after.json>');
+  const [before, after] = await Promise.all(paths.map(readReport));
+  const comparison = compare(before, after);
+  process.stdout.write(html ? comparisonHtml(comparison) : JSON.stringify(comparison, null, 2) + '\n');
 } catch (error) {
   process.stderr.write(error.message + '\n');
   process.exitCode = 1;

@@ -1,8 +1,6 @@
+import { escapeHtml, reportPage } from './report-html.js';
 import { summarizeFindings } from './finding-summary.js';
 import { readBoundedFile } from './report-file.js';
-
-const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const escape = (value) => String(value).replace(/[&<>"']/g, (character) => entities[character]);
 
 function render(report) {
   const scopes = new Map([
@@ -15,27 +13,14 @@ function render(report) {
   const findings = report.findings.map((finding) => {
     const fields = [finding?.id, finding?.status, finding?.evidence?.locator, finding?.remediation];
     if (!fields.every((field) => typeof field === 'string')) throw new Error('Invalid finding');
-    const [id, status, locator, remediation] = fields.map(escape);
+    const [id, status, locator, remediation] = fields.map(escapeHtml);
     const observation = finding.evidence.observation;
     if (observation !== undefined && typeof observation !== 'string') throw new Error('Invalid observation');
-    const detail = observation ? `<p>Observation: ${escape(observation)}</p>` : '';
+    const detail = observation ? `<p>Observation: ${escapeHtml(observation)}</p>` : '';
     return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}<p>${remediation}</p></article>`;
   });
   const counts = summarizeFindings(report.findings);
-  return `<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IsAgentReady report</title>
-<style>
-body { font: 1rem/1.6 system-ui, sans-serif; background: #f4f6f9; color: #17233a; }
-main { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; overflow-wrap: anywhere; }
-article { padding: 1rem 1.5rem; margin: 1rem 0; background: white; border: 1px solid #d8dfea; border-radius: .75rem; }
-h2 { margin: 0; font-size: 1.125rem; }
-</style>
-<main>
-<h1>IsAgentReady report</h1>
+  return reportPage('IsAgentReady report', `<h1>IsAgentReady report</h1>
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
 <ul aria-label="Finding summary">
 <li>Passed: ${counts['pass']}</li>
@@ -43,8 +28,7 @@ h2 { margin: 0; font-size: 1.125rem; }
 <li>Not applicable: ${counts['not-applicable']}</li>
 </ul>
 ${findings.join('\n')}
-</main>
-</html>\n`;
+`);
 }
 
 try {

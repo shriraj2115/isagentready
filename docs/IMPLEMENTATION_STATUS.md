@@ -211,3 +211,11 @@ observation remain comparable. The end-to-end test verifies a meta description
 changing from blank to duplicated while its status stays failed.
 
 All 41 tests passed, with 97.81% line coverage and 95.89% branch coverage.
+
+## HTML comparison reports
+
+Use `node src/compare-reports.js --html before.json after.json > comparison.html`
+for a standalone view of saved report changes. The default JSON output remains
+available. Both HTML views share the same escaping and restrictive policy.
+Tests cover all change types, escaped input and the empty result. All 42
+tests and the coverage gate passed locally.

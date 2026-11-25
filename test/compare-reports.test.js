@@ -145,3 +145,30 @@ test('reports a changed observation when the status stays failed', (t) => {
   assert.equal(legacy.status, 0, legacy.stderr);
   assert.deepEqual(JSON.parse(legacy.stdout).changes, []);
 });
+
+test('HTML comparison renders all change types, escapes input and shows an empty state', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'iar-compare-html-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const before = join(dir, 'before.json');
+  const after = join(dir, 'after.json');
+  const finding = (id, status, observation = 'initial') => ({ id, status, version: 1, evidence: { observation } });
+  const report = (findings) => ({ schemaVersion: 1, scope: 'offline-static-html', findings });
+  writeFileSync(before, JSON.stringify(report([
+    finding('removed', 'pass'), finding('regression', 'pass'), finding('improvement', 'fail'),
+    finding('applicable', 'not-applicable'), finding('<script>', 'fail', '<before>'),
+  ])));
+  writeFileSync(after, JSON.stringify(report([
+    finding('added', 'pass'), finding('regression', 'fail'), finding('improvement', 'pass'),
+    finding('applicable', 'pass'), finding('<script>', 'fail', '<after>'),
+  ])));
+  const output = run('compare-reports', '--html', before, after);
+  assert.equal(output.status, 0, output.stderr);
+  for (const label of [
+    'Rule set change', 'Regression', 'Improvement', 'Applicability change', 'Evidence change',
+    '&lt;script&gt;', '&lt;before&gt;', '&lt;after&gt;', '6 changes', 'Version 1', 'Absent',
+  ]) assert.ok(output.stdout.includes(label), label);
+  assert.doesNotMatch(output.stdout, /<script>/);
+  const empty = run('compare-reports', '--html', before, before);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /No changes detected/);
+});
