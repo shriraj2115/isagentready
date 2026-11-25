@@ -1,0 +1,2 @@
+# IsAgentReady (confidential working name)
+S8N's proposed free public website-to-agent-readiness benchmark, with paid technical insights, remediation and monitoring. This pack is a consolidated design handoff, not implemented software. Start with AGENTS.md and docs/MASTER_CONTEXT.md. See CODEX_START.md for the initial task. Naming clearance, patentability, domain ownership, hosting and empirical validation are outstanding.
