@@ -1,3 +1,4 @@
+import { assessStaticFindings } from './static-assessment.js';
 import { summarizeFindings } from './finding-summary.js';
 import { inspectHtml } from './static-evidence.js';
 
@@ -10,6 +11,7 @@ export function buildStaticReport(body, { source, controlledFixture = false } = 
     ...(controlledFixture && { controlledFixture: true }),
     ...(source && { source }),
     summary: summarizeFindings(findings),
+    assessment: assessStaticFindings(findings),
     findings,
   };
 }

@@ -256,3 +256,14 @@ resolution and the rendered accessibility tree remain outside its scope.
 The repaired fixture now verifies six improvements end to end, and the
 strict CI baseline includes the new rule. All 45 tests passed locally,
 with 98.39% line and 96.58% branch coverage.
+
+## Provisional static foundation assessment
+
+JSON and HTML reports now include a versioned, deterministic score for the
+six-rule static foundation only. All rules have equal weight. Pass contributes
+one point and fail contributes zero. An explicit not-applicable result excludes
+only optional canonical and JSON-LD checks. Missing, incompatible, ambiguous
+or unevaluated applicable evidence withholds the score. The current threshold
+is 100% applicable coverage. This is provisional and uncalibrated. It measures
+neither agent tasks nor rendered behavior. Older reports still render. All 46
+tests passed, with 98.51% line and 96.80% branch coverage.

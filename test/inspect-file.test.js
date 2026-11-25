@@ -51,10 +51,12 @@ test('saves and reopens a report and preserves an existing destination', (t) => 
 
   const report = JSON.parse(original);
   delete report.summary;
+  delete report.assessment;
   writeFileSync(destination, JSON.stringify(report));
   const legacy = view();
   assert.equal(legacy.status, 0, legacy.stderr);
   assert.match(legacy.stdout, /<li>Passed: 3<\/li>/);
+  assert.doesNotMatch(legacy.stdout, /Provisional static foundation assessment/);
   report.findings[0].remediation = '<script>alert(1)</script>';
   writeFileSync(destination, JSON.stringify(report));
   const escaped = view();
@@ -88,6 +90,7 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   const view = spawnSync(process.execPath, ['src/view-report.js', destination], { encoding: 'utf8' });
   assert.equal(view.status, 0, view.stderr);
   assert.match(view.stdout, /Controlled HTTP fixture/);
+  assert.match(view.stdout, /Score: 20 · Coverage: 100%/);
   assert.match(view.stdout, /<li>Passed: 1<\/li>/);
   assert.match(view.stdout, /<li>Failed: 4<\/li>/);
   assert.match(view.stdout, /<li>Not applicable: 1<\/li>/);

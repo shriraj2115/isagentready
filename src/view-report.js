@@ -1,3 +1,4 @@
+import { assessStaticFindings } from './static-assessment.js';
 import { escapeHtml, reportPage } from './report-html.js';
 import { summarizeFindings } from './finding-summary.js';
 import { readBoundedFile } from './report-file.js';
@@ -20,8 +21,17 @@ function render(report) {
     return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}<p>${remediation}</p></article>`;
   });
   const counts = summarizeFindings(report.findings);
+  const assessment = report.assessment?.methodology === 'static-foundation-v1'
+    ? assessStaticFindings(report.findings) : null;
+  const score = assessment?.score ?? 'Withheld';
+  const assessmentSection = assessment ? `<section aria-labelledby="assessment">
+<h2 id="assessment">Provisional static foundation assessment</h2>
+<p>Score: ${score} · Coverage: ${assessment.coveragePercent}%</p>
+<p>Based on six static HTML checks. Rendered behavior and agent tasks are outside this scope.</p>
+</section>` : '';
   return reportPage('IsAgentReady report', `<h1>IsAgentReady report</h1>
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
+${assessmentSection}
 <ul aria-label="Finding summary">
 <li>Passed: ${counts['pass']}</li>
 <li>Failed: ${counts['fail']}</li>
