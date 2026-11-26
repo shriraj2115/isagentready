@@ -477,3 +477,12 @@ and score withholding are independent of finding order. Tests exercise
 required and optional rules and verify that the HTML viewer withholds a
 previously stored score when mixed-version evidence is present. All 65 tests
 and the coverage gate passed locally.
+
+## Offline model development loop
+
+Implemented deterministic remediation training, grouped holdout evaluation
+and shadow inference against saved scanner reports. The end-to-end test
+checks reproducibility, site/template group separation, unsupported rules
+and the scanner report integration. All 66 tests passed locally with 97.68%
+line and 91.44% branch coverage. Real training data, scheduled retraining and
+production model promotion remain pending.

@@ -1,0 +1,52 @@
+# First-party remediation model lifecycle
+
+The first model estimates whether a verified repair to a particular static
+rule will improve an independently checked task. This is a supervised
+Beta-Binomial baseline keyed by rule ID and version, with a Beta(1,1) prior.
+Inference emits the posterior mean and sample support. It abstains below
+three training examples or when the feature version is unsupported. This
+threshold is for development. Production thresholds require calibration.
+
+## Implemented integration
+
+1. A scan yields versioned findings and a deterministic readiness score.
+2. An offline operator supplies a version 1 label dataset to
+   `node src/train-remediation.js dataset.json candidate.json`.
+   Each row has `id`, `group`, `ruleId`, `ruleVersion`, `improved` and
+   `split` (train or holdout). A group identifies a site or template family.
+   The dataset declares `synthetic` or `authorized-labeled` provenance.
+   The command checks the declared structure and separation. Data approval
+   remains an operator responsibility.
+3. Training writes a candidate artifact with the input SHA-256, model and
+   holdout metrics. Brier loss is measured over covered examples for both the
+   candidate and a constant 0.5 baseline. The report exposes total and
+   predicted counts so selective coverage is visible.
+4. `node src/shadow-remediation.js candidate.json scan-report.json` reads
+   a saved scan, ranks supported failed rules, and lists abstentions. It
+   produces separate advisory output. It has no write access to the source
+   report through this interface and does not change scan policy or ARI.
+
+## Continuous improvement and release
+
+- Capture confirmed before-and-after task outcomes from authorized work.
+  Obtain separate training permission, redact unnecessary page data and keep
+  label provenance and reproducible replay references in the private dataset.
+- Periodically freeze a reviewed label batch. Keep related sites and
+  templates together. Use separate development and sealed promotion
+  holdouts so retraining choices cannot tune directly to the release set.
+- Train a new candidate on each approved snapshot. Run regression fixtures
+  and evaluate against the incumbent and deterministic priority baseline.
+  Require prespecified coverage, calibration, ranking utility, segment
+  performance and cost thresholds. The current Brier check is development
+  evidence only.
+- Review the artifact and metrics privately. Shadow candidates against the
+  same scans before a gated rollout. Track abstentions, verified outcomes,
+  latency and cost with dataset and model lineage. Retain the previous
+  approved version for rollback and fall back to deterministic ordering.
+- Use monitoring and verified outcomes to request new labels and start the
+  next reviewed cycle. Keep inference separate from label ingestion.
+  Public submissions do not update model weights during a scan.
+
+The repository tests exercise offline training and shadow inference on
+synthetic data. Scheduled retraining, production model registry, real-site
+evaluation, drift monitoring and promotion are pending.

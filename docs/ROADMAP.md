@@ -35,3 +35,5 @@ AgentBench dataset.
   acquisition. Retain the deterministic score as the baseline. Pilot model
   recommendations with a fallback to the baseline when evidence is
   insufficient. Keep model weights and unpublished CARE research private.
+
+The first offline implementation and release flow are documented in [Model lifecycle](MODEL_LIFECYCLE.md).
