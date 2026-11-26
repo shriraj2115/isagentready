@@ -7,6 +7,14 @@
     "fail": 0,
     "not-applicable": 0
   },
+  "assessment": {
+    "methodology": "static-foundation-v1",
+    "applicable": 6,
+    "evaluated": 6,
+    "excluded": 0,
+    "coveragePercent": 100,
+    "score": 100
+  },
   "findings": [
     {
       "id": "document-language",
