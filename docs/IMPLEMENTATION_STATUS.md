@@ -495,3 +495,11 @@ compared on the same covered rows and across the complete holdout, using
 the baseline probability for abstentions in the latter calculation.
 The metrics are offline evaluation diagnostics. They do not change
 shadow inference or readiness scores. All 67 tests passed locally.
+
+## Verify suggested fixes
+
+HTML reports pair each failed version 1 static finding with a verification
+step. The guidance calls out checks that still require human or rendered
+verification, including whether canonical destinations are correct and
+whether a main landmark is exposed in a browser. Unknown rule versions
+retain their recorded remediation text. All 68 tests passed locally.

@@ -2,6 +2,15 @@ import { assessStaticFindings } from './static-assessment.js';
 import { escapeHtml, reportPage } from './report-html.js';
 import { summarizeFindings } from './finding-summary.js';
 
+const verificationSteps = new Map([
+  ['document-language', 'Rescan and confirm the HTML language declaration is present. Check that it matches the page language.'],
+  ['document-title', 'Rescan and confirm the document head contains a nonempty title. Check that it describes the page.'],
+  ['meta-description', 'Rescan and confirm exactly one nonempty meta description remains.'],
+  ['canonical-declaration', 'Rescan and confirm a single nonempty canonical declaration. Check the destination separately.'],
+  ['json-ld-syntax', 'Rescan and confirm each JSON-LD block parses with an object or array at the top level. Validate the vocabulary separately.'],
+  ['main-landmark', 'Rescan and confirm one main region is declared. Verify its rendered accessibility in a browser.'],
+]);
+
 export function renderReport(report, { downloadUrl } = {}) {
   const scopes = new Map([
     ['offline-static-html', 'Local HTML file'],
@@ -17,7 +26,11 @@ export function renderReport(report, { downloadUrl } = {}) {
     const observation = finding.evidence.observation;
     if (observation !== undefined && typeof observation !== 'string') throw new Error('Invalid observation');
     const detail = observation ? `<p>Observation: ${escapeHtml(observation)}</p>` : '';
-    return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}<p>${remediation}</p></article>`;
+    const step = finding.status === 'fail' && finding.version === 1
+      ? verificationSteps.get(finding.id) : undefined;
+    const guidance = step ? `<p><strong>Suggested fix</strong> ${remediation}</p>
+<p><strong>Verify after the fix</strong> ${escapeHtml(step)}</p>` : `<p>${remediation}</p>`;
+    return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}${guidance}</article>`;
   });
   const counts = summarizeFindings(report.findings);
   const assessment = report.assessment?.methodology === 'static-foundation-v1'

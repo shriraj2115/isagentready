@@ -136,3 +136,22 @@ test('viewer withholds a saved score when report evidence has mixed rule version
   assert.equal(view.status, 0, view.stderr);
   assert.match(view.stdout, /Score: Withheld · Coverage: 83%/);
 });
+
+test('failed findings show verification steps in the generated report', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'isagentready-guidance-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'report.json');
+  const capture = inspect('test/fixtures/regression-negative.html');
+  assert.equal(capture.status, 0, capture.stderr);
+  writeFileSync(path, capture.stdout);
+  const view = spawnSync(process.execPath, ['src/view-report.js', path], { encoding: 'utf8' });
+  assert.equal(view.status, 0, view.stderr);
+  assert.equal([...view.stdout.matchAll(/Verify after the fix/g)].length, 6);
+  assert.match(view.stdout, /Check the destination separately/);
+  const report = JSON.parse(capture.stdout);
+  report.findings[0].version = 2;
+  writeFileSync(path, JSON.stringify(report));
+  const revised = spawnSync(process.execPath, ['src/view-report.js', path], { encoding: 'utf8' });
+  assert.equal(revised.status, 0, revised.stderr);
+  assert.equal([...revised.stdout.matchAll(/Verify after the fix/g)].length, 5);
+});
