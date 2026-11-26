@@ -149,9 +149,18 @@ test('failed findings show verification steps in the generated report', (t) => {
   assert.equal([...view.stdout.matchAll(/Verify after the fix/g)].length, 6);
   assert.match(view.stdout, /Check the destination separately/);
   const report = JSON.parse(capture.stdout);
+  assert.ok(report.findings.every(({ verification }) => typeof verification === 'string'));
+  for (const finding of report.findings) delete finding.verification;
   report.findings[0].version = 2;
   writeFileSync(path, JSON.stringify(report));
   const revised = spawnSync(process.execPath, ['src/view-report.js', path], { encoding: 'utf8' });
   assert.equal(revised.status, 0, revised.stderr);
   assert.equal([...revised.stdout.matchAll(/Verify after the fix/g)].length, 5);
+
+  report.findings[0].verification = '<script>unsafe</script>';
+  writeFileSync(path, JSON.stringify(report));
+  const escaped = spawnSync(process.execPath, ['src/view-report.js', path], { encoding: 'utf8' });
+  assert.equal(escaped.status, 0, escaped.stderr);
+  assert.match(escaped.stdout, /&lt;script&gt;unsafe/);
+  assert.doesNotMatch(escaped.stdout, /<script>/);
 });

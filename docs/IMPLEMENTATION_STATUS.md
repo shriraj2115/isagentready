@@ -503,3 +503,12 @@ step. The guidance calls out checks that still require human or rendered
 verification, including whether canonical destinations are correct and
 whether a main landmark is exposed in a browser. Unknown rule versions
 retain their recorded remediation text. All 68 tests passed locally.
+
+## Machine-readable fix verification
+
+Failed static findings now carry an additive verification string in JSON.
+The HTML viewer uses that stored guidance and escapes its contents. It can
+still derive known version 1 guidance for older reports. The negative
+baseline records the new field and both deterministic CI fixtures matched
+locally. All 68 tests passed, including a saved-report test for older reports
+and escaping of supplied guidance.

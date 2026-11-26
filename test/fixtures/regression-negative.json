@@ -26,7 +26,8 @@
         "locator": "html[lang]",
         "observation": "missing-or-empty"
       },
-      "remediation": "Declare the document language on the html element."
+      "remediation": "Declare the document language on the html element.",
+      "verification": "Rescan and confirm the HTML language declaration is present. Check that it matches the page language."
     },
     {
       "id": "document-title",
@@ -38,7 +39,8 @@
         "locator": "head > title",
         "observation": "missing-or-empty"
       },
-      "remediation": "Provide a descriptive title in the document head."
+      "remediation": "Provide a descriptive title in the document head.",
+      "verification": "Rescan and confirm the document head contains a nonempty title. Check that it describes the page."
     },
     {
       "id": "meta-description",
@@ -50,7 +52,8 @@
         "locator": "head > meta[name=\"description\"]",
         "observation": "multiple-declarations"
       },
-      "remediation": "Provide one nonempty meta description in the document head."
+      "remediation": "Provide one nonempty meta description in the document head.",
+      "verification": "Rescan and confirm exactly one nonempty meta description remains."
     },
     {
       "id": "canonical-declaration",
@@ -62,7 +65,8 @@
         "locator": "head > link[rel~=\"canonical\"]",
         "observation": "missing-or-empty"
       },
-      "remediation": "Declare one nonempty canonical link in the document head when this page has a preferred URL."
+      "remediation": "Declare one nonempty canonical link in the document head when this page has a preferred URL.",
+      "verification": "Rescan and confirm a single nonempty canonical declaration. Check the destination separately."
     },
     {
       "id": "json-ld-syntax",
@@ -74,7 +78,8 @@
         "locator": "script[type=\"application/ld+json\"]",
         "observation": "invalid-json"
       },
-      "remediation": "Use valid JSON with an object or array at the top level for each JSON-LD block."
+      "remediation": "Use valid JSON with an object or array at the top level for each JSON-LD block.",
+      "verification": "Rescan and confirm each JSON-LD block parses with an object or array at the top level. Validate the vocabulary separately."
     },
     {
       "id": "main-landmark",
@@ -86,7 +91,8 @@
         "locator": "body main, body [role=\"main\"]",
         "observation": "missing-or-empty"
       },
-      "remediation": "Identify one primary content region with a main element or an explicit main role."
+      "remediation": "Identify one primary content region with a main element or an explicit main role.",
+      "verification": "Rescan and confirm one main region is declared. Verify its rendered accessibility in a browser."
     }
   ]
 }

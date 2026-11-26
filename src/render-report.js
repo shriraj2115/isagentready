@@ -1,15 +1,7 @@
+import { verificationStep } from './finding-guidance.js';
 import { assessStaticFindings } from './static-assessment.js';
 import { escapeHtml, reportPage } from './report-html.js';
 import { summarizeFindings } from './finding-summary.js';
-
-const verificationSteps = new Map([
-  ['document-language', 'Rescan and confirm the HTML language declaration is present. Check that it matches the page language.'],
-  ['document-title', 'Rescan and confirm the document head contains a nonempty title. Check that it describes the page.'],
-  ['meta-description', 'Rescan and confirm exactly one nonempty meta description remains.'],
-  ['canonical-declaration', 'Rescan and confirm a single nonempty canonical declaration. Check the destination separately.'],
-  ['json-ld-syntax', 'Rescan and confirm each JSON-LD block parses with an object or array at the top level. Validate the vocabulary separately.'],
-  ['main-landmark', 'Rescan and confirm one main region is declared. Verify its rendered accessibility in a browser.'],
-]);
 
 export function renderReport(report, { downloadUrl } = {}) {
   const scopes = new Map([
@@ -26,8 +18,11 @@ export function renderReport(report, { downloadUrl } = {}) {
     const observation = finding.evidence.observation;
     if (observation !== undefined && typeof observation !== 'string') throw new Error('Invalid observation');
     const detail = observation ? `<p>Observation: ${escapeHtml(observation)}</p>` : '';
-    const step = finding.status === 'fail' && finding.version === 1
-      ? verificationSteps.get(finding.id) : undefined;
+    if (finding.verification !== undefined && typeof finding.verification !== 'string') {
+      throw new Error('Invalid verification guidance');
+    }
+    const step = finding.status === 'fail'
+      ? finding.verification ?? verificationStep(finding) : undefined;
     const guidance = step ? `<p><strong>Suggested fix</strong> ${remediation}</p>
 <p><strong>Verify after the fix</strong> ${escapeHtml(step)}</p>` : `<p>${remediation}</p>`;
     return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}${guidance}</article>`;

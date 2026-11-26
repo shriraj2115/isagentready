@@ -1,9 +1,10 @@
+import { verificationStep } from './finding-guidance.js';
 import { parse } from 'parse5';
 
 export const MAX_DOCUMENT_BYTES = 256 * 1024;
 
 function finding(id, locator, observation, remediation) {
-  return {
+  const result = {
     id,
     version: 1,
     category: 'semantic-integrity',
@@ -12,6 +13,8 @@ function finding(id, locator, observation, remediation) {
     evidence: { locator, observation },
     remediation,
   };
+  const verification = verificationStep(result);
+  return verification ? { ...result, verification } : result;
 }
 
 function attr(node, name) {
