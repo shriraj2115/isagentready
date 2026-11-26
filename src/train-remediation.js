@@ -41,7 +41,7 @@ try {
     datasetSha256: createHash('sha256').update(bytes).digest('hex'),
     trainingRows: train.length,
     model,
-    evaluation: evaluateRemediation(model, holdout),
+    evaluation: evaluateRemediation(model, holdout, train),
   };
   await saveReport(output, JSON.stringify(artifact, null, 2) + '\n');
 } catch (error) {

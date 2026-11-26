@@ -22,22 +22,37 @@ export function predictRemediation(model, feature) {
   return { probability: (successes + 1) / (total + 2), support: total };
 }
 
-export function evaluateRemediation(model, rows) {
+export function evaluateRemediation(model, rows, trainingRows) {
+  const successes = trainingRows.filter(({ improved }) => improved).length;
+  const baselineProbability = (successes + 1) / (trainingRows.length + 2);
   let predicted = 0;
-  let candidateLoss = 0;
-  let baselineLoss = 0;
+  let coveredLoss = 0;
+  let coveredBaselineLoss = 0;
+  let fallbackLoss = 0;
+  let allBaselineLoss = 0;
+
   for (const row of rows) {
     const prediction = predictRemediation(model, row);
-    if (!prediction) continue;
-    predicted++;
     const label = Number(row.improved);
-    candidateLoss += (prediction.probability - label) ** 2;
-    baselineLoss += (0.5 - label) ** 2;
+    const baselineLoss = (baselineProbability - label) ** 2;
+    const loss = prediction ? (prediction.probability - label) ** 2 : baselineLoss;
+    allBaselineLoss += baselineLoss;
+    fallbackLoss += loss;
+    if (prediction) {
+      predicted++;
+      coveredLoss += loss;
+      coveredBaselineLoss += baselineLoss;
+    }
   }
   return {
+    version: 2,
     total: rows.length,
     predicted,
-    candidateBrier: predicted ? candidateLoss / predicted : null,
-    baselineBrier: predicted ? baselineLoss / predicted : null,
+    abstained: rows.length - predicted,
+    baselineProbability,
+    candidateBrier: predicted ? coveredLoss / predicted : null,
+    baselineBrier: predicted ? coveredBaselineLoss / predicted : null,
+    candidateWithFallbackBrier: rows.length ? fallbackLoss / rows.length : null,
+    allBaselineBrier: rows.length ? allBaselineLoss / rows.length : null,
   };
 }

@@ -18,9 +18,10 @@ threshold is for development. Production thresholds require calibration.
    The command checks the declared structure and separation. Data approval
    remains an operator responsibility.
 3. Training writes a candidate artifact with the input SHA-256, model and
-   holdout metrics. Brier loss is measured over covered examples for both the
-   candidate and a constant 0.5 baseline. The report exposes total and
-   predicted counts so selective coverage is visible.
+   holdout metrics. Evaluation version 2 compares Brier loss against a
+   smoothed global success rate fitted on training rows only. It reports
+   covered-subset loss and whole-holdout loss with the baseline substituted
+   for abstentions, alongside prediction and abstention counts.
 4. `node src/shadow-remediation.js candidate.json scan-report.json` reads
    a saved scan, ranks supported failed rules, and lists abstentions. It
    produces separate advisory output. It has no write access to the source

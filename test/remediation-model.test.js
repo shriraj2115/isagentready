@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { predictRemediation } from '../src/remediation-model.js';
+import { evaluateRemediation, predictRemediation, trainRemediationModel } from '../src/remediation-model.js';
 
 test('trains reproducibly, validates holdout isolation, and abstains on unseen rules', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'iar-model-'));
@@ -16,6 +16,8 @@ test('trains reproducibly, validates holdout isolation, and abstains on unseen r
     ...feature, id: String(index), group: String(index), improved: true,
     split: index < 3 ? 'train' : 'holdout',
   }));
+  rows.push({ id: 'baseline-negative', group: 'unrelated', ruleId: 'document-language',
+    ruleVersion: 1, improved: false, split: 'train' });
   const write = () => writeFile(input, JSON.stringify({ version: 1, source: 'synthetic', rows }));
   const run = (path) => spawnSync(process.execPath, ['src/train-remediation.js', input, path], { encoding: 'utf8' });
   await write();
@@ -29,6 +31,7 @@ test('trains reproducibly, validates holdout isolation, and abstains on unseen r
   assert.deepEqual(predictRemediation(artifact.model, feature), { probability: 0.8, support: 3 });
   assert.equal(predictRemediation(artifact.model, { ...feature, ruleVersion: 2 }), null);
   assert.equal(artifact.evaluation.predicted, 1);
+  assert.equal(artifact.evaluation.baselineProbability, 4 / 6);
   assert.ok(artifact.evaluation.candidateBrier < artifact.evaluation.baselineBrier);
   const repeat = join(directory, 'repeat.json');
   assert.equal(run(repeat).status, 0);
@@ -52,4 +55,23 @@ test('trains reproducibly, validates holdout isolation, and abstains on unseen r
   const leaked = run(join(directory, 'leaked.json'));
   assert.equal(leaked.status, 1);
   assert.match(leaked.stderr, /groups overlap/);
+});
+
+test('benchmarks fallback over all held-out rows without fitting the baseline to holdout', () => {
+  const known = { ruleId: 'title', ruleVersion: 1, improved: true };
+  const unknown = { ruleId: 'main', ruleVersion: 1, improved: false };
+  const other = { ...unknown, ruleId: 'description' };
+  const training = [known, known, known, other, other, other];
+  const model = trainRemediationModel(training);
+  const evaluation = evaluateRemediation(model, [known, unknown], training);
+  assert.equal(evaluation.version, 2);
+  assert.equal(evaluation.baselineProbability, 0.5);
+  assert.equal(evaluation.predicted, 1);
+  assert.equal(evaluation.abstained, 1);
+  assert.ok(Math.abs(evaluation.candidateWithFallbackBrier - 0.145) < 1e-12);
+  assert.equal(evaluation.allBaselineBrier, 0.25);
+  const abstained = evaluateRemediation(model, [{ ...unknown, ruleVersion: 2 }], training);
+  assert.equal(abstained.candidateBrier, null);
+  assert.equal(abstained.candidateWithFallbackBrier, abstained.allBaselineBrier);
+  assert.equal(evaluateRemediation(model, [], training).allBaselineBrier, null);
 });

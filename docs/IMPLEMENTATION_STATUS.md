@@ -486,3 +486,12 @@ checks reproducibility, site/template group separation, unsupported rules
 and the scanner report integration. All 66 tests passed locally with 97.68%
 line and 91.44% branch coverage. Real training data, scheduled retraining and
 production model promotion remain pending.
+
+## Remediation evaluation v2
+
+Training now compares the candidate against a smoothed global success
+rate learned from the training split only. Candidate and baseline are
+compared on the same covered rows and across the complete holdout, using
+the baseline probability for abstentions in the latter calculation.
+The metrics are offline evaluation diagnostics. They do not change
+shadow inference or readiness scores. All 67 tests passed locally.
