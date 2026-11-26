@@ -40,3 +40,18 @@ test('applies the score and coverage formula across all supported status combina
     assert.equal(assessment.score, evaluated === applicable ? Math.round(passed * 100 / applicable) : null);
   }
 });
+
+test('conflicting rule versions are unevaluated regardless of finding order', () => {
+  const { findings } = buildStaticReport(Buffer.from('<html lang="en"><title>Example</title>'));
+  for (const id of ['document-title', 'canonical-declaration']) {
+    const original = findings.find((finding) => finding.id === id);
+    for (const version of [1, 2]) {
+      const conflict = { ...original, version, status: 'fail' };
+      const entries = [...findings, conflict];
+      const assessment = assessStaticFindings(entries);
+      assert.equal(assessment.score, null);
+      assert.ok(assessment.coveragePercent < 100);
+      assert.deepEqual(assessStaticFindings(entries.reverse()), assessment);
+    }
+  }
+});

@@ -468,3 +468,12 @@ against the fixture. CI compares both findings and full deterministic report
 output, including score and coverage. A local title mutation verified that
 the strict gate catches an unexpected pass. Both baselines and all 63 tests
 passed locally.
+
+## Conflicting assessment evidence
+
+The static scoring gate now treats duplicate evidence for a known rule as
+unevaluated, including when the duplicates carry different versions. Coverage
+and score withholding are independent of finding order. Tests exercise
+required and optional rules and verify that the HTML viewer withholds a
+previously stored score when mixed-version evidence is present. All 65 tests
+and the coverage gate passed locally.

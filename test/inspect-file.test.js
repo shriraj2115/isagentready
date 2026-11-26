@@ -121,3 +121,18 @@ test('viewer rejects unsupported versions and malformed finding fields', (t) => 
     assert.equal(output.stdout, '');
   }
 });
+
+test('viewer withholds a saved score when report evidence has mixed rule versions', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'isagentready-score-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'report.json');
+  const captured = inspect('test/fixtures/regression-baseline.html');
+  assert.equal(captured.status, 0, captured.stderr);
+  const report = JSON.parse(captured.stdout);
+  assert.equal(report.assessment.score, 100);
+  report.findings.push({ ...report.findings[0], version: 2 });
+  writeFileSync(path, JSON.stringify(report));
+  const view = spawnSync(process.execPath, ['src/view-report.js', path], { encoding: 'utf8' });
+  assert.equal(view.status, 0, view.stderr);
+  assert.match(view.stdout, /Score: Withheld · Coverage: 83%/);
+});
