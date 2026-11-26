@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "scope": "offline-static-html",
+  "summary": {
+    "version": 1,
+    "pass": 0,
+    "fail": 6,
+    "not-applicable": 0
+  },
+  "assessment": {
+    "methodology": "static-foundation-v1",
+    "applicable": 6,
+    "evaluated": 6,
+    "excluded": 0,
+    "coveragePercent": 100,
+    "score": 0
+  },
+  "findings": [
+    {
+      "id": "document-language",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "fail",
+      "evidence": {
+        "locator": "html[lang]",
+        "observation": "missing-or-empty"
+      },
+      "remediation": "Declare the document language on the html element."
+    },
+    {
+      "id": "document-title",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "fail",
+      "evidence": {
+        "locator": "head > title",
+        "observation": "missing-or-empty"
+      },
+      "remediation": "Provide a descriptive title in the document head."
+    },
+    {
+      "id": "meta-description",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "fail",
+      "evidence": {
+        "locator": "head > meta[name=\"description\"]",
+        "observation": "multiple-declarations"
+      },
+      "remediation": "Provide one nonempty meta description in the document head."
+    },
+    {
+      "id": "canonical-declaration",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "fail",
+      "evidence": {
+        "locator": "head > link[rel~=\"canonical\"]",
+        "observation": "missing-or-empty"
+      },
+      "remediation": "Declare one nonempty canonical link in the document head when this page has a preferred URL."
+    },
+    {
+      "id": "json-ld-syntax",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "fail",
+      "evidence": {
+        "locator": "script[type=\"application/ld+json\"]",
+        "observation": "invalid-json"
+      },
+      "remediation": "Use valid JSON with an object or array at the top level for each JSON-LD block."
+    },
+    {
+      "id": "main-landmark",
+      "version": 1,
+      "category": "semantic-integrity",
+      "severity": "warning",
+      "status": "fail",
+      "evidence": {
+        "locator": "body main, body [role=\"main\"]",
+        "observation": "missing-or-empty"
+      },
+      "remediation": "Identify one primary content region with a main element or an explicit main role."
+    }
+  ]
+}

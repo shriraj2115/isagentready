@@ -21,11 +21,14 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run test:coverage
-      - name: Check the static scanner against its fixture baseline
+      - name: Check the static scanner against positive and negative fixture baselines
         run: |
           report_dir=$(mktemp -d)
           trap 'rm -rf "$report_dir"' EXIT
-          node src/inspect-file.js test/fixtures/regression-baseline.html "$report_dir/current.json"
-          node src/compare-reports.js --fail-on-change test/fixtures/regression-baseline.json "$report_dir/current.json"
+          for fixture in regression-baseline regression-negative; do
+            node src/inspect-file.js "test/fixtures/$fixture.html" "$report_dir/$fixture.json"
+            node src/compare-reports.js --fail-on-change "test/fixtures/$fixture.json" "$report_dir/$fixture.json"
+            diff -u "test/fixtures/$fixture.json" "$report_dir/$fixture.json"
+          done
       - name: Run controlled AgentBench suites
         run: npm run --silent benchmark

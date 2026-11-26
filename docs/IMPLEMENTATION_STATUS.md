@@ -457,3 +457,14 @@ matching versions and fingerprints it reports the IDs of changed cases and
 pairs. Matching fingerprints establish fixture comparability, not run
 authenticity. The command is informational and returns success for a valid
 comparison. All 63 tests and the coverage gate passed locally.
+
+## Positive and negative scanner baselines
+
+CI now checks a fixture with six passing rules and one with six failing
+rules. The negative fixture exercises missing language, a blank title,
+duplicate descriptions, a blank canonical link, malformed JSON-LD and a
+hidden main landmark. Expected observations and a zero score were verified
+against the fixture. CI compares both findings and full deterministic report
+output, including score and coverage. A local title mutation verified that
+the strict gate catches an unexpected pass. Both baselines and all 63 tests
+passed locally.
