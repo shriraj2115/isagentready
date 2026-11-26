@@ -135,6 +135,7 @@ test('viewer withholds a saved score when report evidence has mixed rule version
   const view = spawnSync(process.execPath, ['src/view-report.js', path], { encoding: 'utf8' });
   assert.equal(view.status, 0, view.stderr);
   assert.match(view.stdout, /Score: Withheld · Coverage: 83%/);
+  assert.match(view.stdout, /<code>document-language<\/code> · Duplicate evidence/);
 });
 
 test('failed findings show verification steps in the generated report', (t) => {

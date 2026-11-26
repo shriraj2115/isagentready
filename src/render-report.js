@@ -3,6 +3,13 @@ import { assessStaticFindings } from './static-assessment.js';
 import { escapeHtml, reportPage } from './report-html.js';
 import { summarizeFindings } from './finding-summary.js';
 
+const blockerLabels = {
+  'unsupported-version': 'Unsupported rule version',
+  'duplicate-evidence': 'Duplicate evidence',
+  'missing-evidence': 'Missing evidence',
+  'unevaluated-status': 'Rule has no usable result',
+};
+
 export function renderReport(report, { downloadUrl } = {}) {
   const scopes = new Map([
     ['offline-static-html', 'Local HTML file'],
@@ -31,9 +38,14 @@ export function renderReport(report, { downloadUrl } = {}) {
   const assessment = report.assessment?.methodology === 'static-foundation-v1'
     ? assessStaticFindings(report.findings) : null;
   const score = assessment?.score ?? 'Withheld';
+  const blockers = assessment?.blockers?.map(({ id, reason }) =>
+    `<li><code>${escapeHtml(id)}</code> · ${blockerLabels[reason]}</li>`);
+  const withheld = blockers ? `<p>Scoring requires usable evidence for every applicable rule.</p>
+<ul aria-label="Reasons the score was withheld">${blockers.join('')}</ul>` : '';
   const assessmentSection = assessment ? `<section aria-labelledby="assessment">
 <h2 id="assessment">Provisional static foundation assessment</h2>
 <p>Score: ${score} · Coverage: ${assessment.coveragePercent}%</p>
+${withheld}
 <p>Based on six static HTML checks. Rendered behavior and agent tasks are outside this scope.</p>
 </section>` : '';
   return reportPage('IsAgentReady report', `<h1>IsAgentReady report</h1>

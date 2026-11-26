@@ -512,3 +512,11 @@ still derive known version 1 guidance for older reports. The negative
 baseline records the new field and both deterministic CI fixtures matched
 locally. All 68 tests passed, including a saved-report test for older reports
 and escaping of supplied guidance.
+
+## Explain a withheld static score
+
+Incomplete assessments now expose stable per-rule reasons for missing,
+duplicate, unsupported-version or unevaluated evidence. The HTML viewer
+shows those reasons under the withheld score. The two complete-report
+baselines still match exactly. All 69 tests passed locally, including the
+mixed-evidence diagnostic and a saved-report rendering test.

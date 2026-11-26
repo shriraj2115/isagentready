@@ -55,3 +55,21 @@ test('conflicting rule versions are unevaluated regardless of finding order', ()
     }
   }
 });
+
+test('reports distinct evidence blockers in methodology order', () => {
+  const { findings } = buildStaticReport(Buffer.from(''));
+  const evidence = findings
+    .filter(({ id }) => id !== 'document-language')
+    .map((finding) => {
+      if (finding.id === 'document-title') return { ...finding, version: 2 };
+      if (finding.id === 'meta-description') return { ...finding, status: 'not-applicable' };
+      return finding;
+    });
+  const assessment = assessStaticFindings(evidence.reverse());
+  assert.deepEqual(assessment.blockers, [
+    { id: 'document-language', reason: 'missing-evidence' },
+    { id: 'document-title', reason: 'unsupported-version' },
+    { id: 'meta-description', reason: 'unevaluated-status' },
+  ]);
+  assert.equal(assessment.score, null);
+});

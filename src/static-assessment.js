@@ -14,11 +14,18 @@ export function assessStaticFindings(findings) {
   let passed = 0;
   let evaluated = 0;
   let excluded = 0;
-  for (const [id, finding] of byRule) {
-    if (!finding || finding.version !== ruleVersions.get(id)) continue;
+  const blockers = [];
+  for (const [id, version] of ruleVersions) {
+    const finding = byRule.get(id);
+    if (!finding || finding.version !== version) {
+      const reason = finding ? 'unsupported-version' : byRule.has(id) ? 'duplicate-evidence' : 'missing-evidence';
+      blockers.push({ id, reason });
+      continue;
+    }
     const { status } = finding;
     if (status === 'not-applicable' && optional.has(id)) excluded++;
-    if (status === 'pass' || status === 'fail') evaluated++;
+    else if (status === 'pass' || status === 'fail') evaluated++;
+    else blockers.push({ id, reason: 'unevaluated-status' });
     if (status === 'pass') passed++;
   }
 
@@ -30,6 +37,7 @@ export function assessStaticFindings(findings) {
     evaluated,
     excluded,
     coveragePercent: Math.round(100 * evaluated / applicable),
+    ...(!complete && { blockers }),
     score: complete ? Math.round(100 * passed / applicable) : null,
   };
 }
