@@ -6,7 +6,10 @@ import { MAX_DOCUMENT_BYTES } from './static-evidence.js';
 import { buildStaticReport } from './static-report.js';
 
 export async function scanFixture(path) {
-  const body = await readBoundedFile(path, MAX_DOCUMENT_BYTES);
+  return scanFixtureBytes(await readBoundedFile(path, MAX_DOCUMENT_BYTES));
+}
+
+export async function scanFixtureBytes(body) {
   const server = createServer((request, response) => {
     if (request.method !== 'GET' || request.url !== '/fixture') {
       response.writeHead(404).end();

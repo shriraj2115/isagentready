@@ -1,3 +1,4 @@
+import { loadJobFixture } from './fixture-job-worker.js';
 import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js';
 import { comparisonHtml } from './comparison-html.js';
 import { compareReports } from './report-comparison.js';
@@ -46,6 +47,37 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       response.writeHead(status, { 'content-type': type + '; charset=utf-8' }).end(content);
     };
     if (request.headers.host !== host) return send(421, 'Use the local scanner address.');
+
+    if (store.jobs && (request.url === '/v1/scans' || request.url.startsWith('/v1/scans/'))) {
+      const json = (status, value) => send(status, JSON.stringify(value), 'application/json');
+      try {
+        let job;
+        if (request.url === '/v1/scans' && request.method === 'POST') {
+          if ((request.headers.origin && request.headers.origin !== `http://${host}`) ||
+              request.headers['sec-fetch-site'] === 'cross-site') return json(403, { error: 'origin-denied' });
+          const key = request.headers['idempotency-key'];
+          if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(key) ||
+              Number(request.headers['content-length'] ?? 0) !== 0 || request.headers['transfer-encoding']) {
+            return json(400, { error: 'invalid-scan-request' });
+          }
+          const { fingerprint } = await loadJobFixture(fixture);
+          job = await store.jobs.submit(key, fingerprint);
+          if (job.fixture_sha256 !== fingerprint) return json(409, { error: 'idempotency-conflict' });
+          response.setHeader('location', '/v1/scans/' + job.id);
+        } else if (request.method === 'GET') {
+          const id = reportFile.exec(request.url.slice('/v1/scans/'.length) + '.json')?.[1];
+          if (id) job = await store.jobs.status(id);
+        }
+        if (!job) return json(404, { error: 'not-found' });
+        return json(request.method === 'POST' ? 202 : 200, {
+          id: job.id, state: job.state,
+          ...(job.state === 'completed' && { reportUrl: '/v1/reports/' + job.id }),
+          ...(job.error_code && { error: job.error_code }),
+        });
+      } catch {
+        return json(500, { error: 'scan-unavailable' });
+      }
+    }
 
     if (request.url.startsWith('/v1/')) {
       const id = request.url.startsWith('/v1/reports/')

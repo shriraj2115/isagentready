@@ -65,3 +65,19 @@ Use a URL-encoded password in the connection string. The database mode
 uses the database for reports. The directory argument is used in file mode.
 `bash test/postgres-docker.sh` verifies the full suite with an isolated,
 temporary PostgreSQL instance and removes its test data on exit.
+
+### Local fixture job integration
+
+In PostgreSQL mode, `POST /v1/scans` accepts an empty body and a required
+`Idempotency-Key` header and queues the configured fixture. Poll the
+`Location` from the 202 response. Once completed, the status includes a
+`reportUrl`. Reusing a key for different fixture bytes returns 409.
+A queued job stores only the fixture fingerprint. If the fixture changes
+before capture, the job fails instead of evaluating different bytes.
+
+The local processor leases a job for 30 seconds and can reclaim an expired
+lease up to three total claims. Completion and report insertion commit
+together. A stale lease cannot complete a job. The processor currently
+runs in the same loopback service as the API and uses the shared store.
+A production broker, authenticated tenancy, independent egress, job
+cancellation and live URL input remain pending.

@@ -1,3 +1,4 @@
+import { startFixtureJobs } from './fixture-job-worker.js';
 import { postgresReportStore } from './postgres-report-store.js';
 import { mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -12,7 +13,10 @@ try {
   const store = connection ? await postgresReportStore(connection) : undefined;
   if (!store) await mkdir(directory, { recursive: true, mode: 0o700 });
   const server = createLocalReportServer({ fixture, directory, store });
-  if (store) server.on('close', () => { void store.close(); });
+  if (store) {
+    const stop = startFixtureJobs(store.jobs, fixture);
+    server.on('close', () => { void stop().then(() => store.close()); });
+  }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   process.stdout.write(`http://127.0.0.1:${server.address().port}/\n`);

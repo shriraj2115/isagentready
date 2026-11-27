@@ -1,3 +1,4 @@
+import { startFixtureJobs } from '../src/fixture-job-worker.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
@@ -55,6 +56,58 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   assert.equal((await fetch(reopened.origin + '/reports/00000000-0000-0000-0000-000000000000')).status, 404);
 });
 
+test('persists and processes idempotent REST scans after reopening the server', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const start = async (processJobs) => {
+    const store = await postgresReportStore(process.env.ISAGENTREADY_TEST_DATABASE_URL);
+    const server = createLocalReportServer({ fixture, store });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const stopJobs = processJobs ? startFixtureJobs(store.jobs, fixture) : async () => {};
+    const stop = async () => {
+      await stopJobs();
+      await new Promise((resolve) => server.close(resolve));
+      await store.close();
+    };
+    t.after(() => server.listening ? stop() : undefined);
+    return { origin: `http://127.0.0.1:${server.address().port}`, stop };
+  };
+
+  const first = await start(false);
+  const submit = (headers) => fetch(first.origin + '/v1/scans', { method: 'POST', headers });
+  assert.equal((await submit({})).status, 400);
+  assert.equal((await submit({ origin: 'https://outside.invalid' })).status, 403);
+  const opts = { 'idempotency-key': 'rest-fixture-1' };
+  const [a, b] = await Promise.all([submit(opts), submit(opts)]);
+  assert.equal(a.status, 202);
+  assert.equal(b.status, 202);
+  const job = await a.json();
+  assert.deepEqual(await b.json(), job);
+  assert.equal(job.state, 'queued');
+  const path = a.headers.get('location');
+  assert.equal(path, '/v1/scans/' + job.id);
+  await first.stop();
+
+  const second = await start(true);
+  let status;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const response = await fetch(second.origin + path);
+    assert.equal(response.status, 200);
+    status = await response.json();
+    if (status.state === 'completed') break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(status.state, 'completed');
+  const report = await fetch(second.origin + status.reportUrl);
+  assert.equal(report.status, 200);
+  assert.equal((await report.json()).assessment.score, 100);
+  assert.equal((await fetch(second.origin + '/v1/scans/invalid')).status, 404);
+});
+
 test('reconnects after PostgreSQL closes an idle report connection', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
   timeout: 12000,
@@ -77,4 +130,41 @@ test('reconnects after PostgreSQL closes an idle report connection', {
   assert.deepEqual(rows, [{ terminated: true }]);
   const reports = await store.list();
   assert.ok(Array.isArray(reports));
+});
+
+test('reclaims expired leases and prevents a stale worker from completing a scan', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connectionString = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const store = await postgresReportStore(connectionString);
+  t.after(() => store.close());
+  const admin = new pg.Client({ connectionString });
+  await admin.connect();
+  t.after(() => admin.end());
+
+  const submitted = await store.jobs.submit('lease-test', '0'.repeat(64));
+  const [first, concurrent] = await Promise.all([store.jobs.claim(), store.jobs.claim()]);
+  const active = first ?? concurrent;
+  assert.equal(active.id, submitted.id);
+  assert.equal(Number(Boolean(first)) + Number(Boolean(concurrent)), 1);
+  const expire = () => admin.query(
+    "UPDATE fixture_scan_jobs SET lease_until = clock_timestamp() - interval '1 second' WHERE id = $1",
+    [submitted.id],
+  );
+  await expire();
+  const replacement = await store.jobs.claim();
+  assert.notEqual(replacement.lease_id, active.lease_id);
+  assert.equal(await store.jobs.finish(active, '{}', null), false);
+  await assert.rejects(store.read(submitted.id), { code: 'ENOENT' });
+  await expire();
+  const last = await store.jobs.claim();
+  assert.equal(last.id, submitted.id);
+  await expire();
+  assert.equal(await store.jobs.claim(), undefined);
+  assert.deepEqual(await store.jobs.status(submitted.id), {
+    id: submitted.id, state: 'failed', error_code: 'retry-limit',
+  });
 });

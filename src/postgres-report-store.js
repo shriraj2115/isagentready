@@ -1,3 +1,4 @@
+import { postgresScanJobs, scanJobSchema } from './postgres-scan-jobs.js';
 import pg from 'pg';
 
 export async function postgresReportStore(connectionString) {
@@ -16,12 +17,14 @@ export async function postgresReportStore(connectionString) {
         report_json text NOT NULL CHECK (octet_length(report_json) <= 262144)
       );
       CREATE INDEX IF NOT EXISTS scanner_reports_saved_idx ON scanner_reports (saved_at DESC, id);
+      ${scanJobSchema}
     `);
   } catch (error) {
     await pool.end();
     throw error;
   }
   return {
+    jobs: postgresScanJobs(pool),
     async list() {
       const { rows } = await pool.query(
         'SELECT id, saved_at AS saved FROM scanner_reports ORDER BY saved_at DESC, id LIMIT 20',

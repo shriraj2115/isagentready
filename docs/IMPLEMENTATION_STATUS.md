@@ -598,3 +598,14 @@ readback, invalid and missing IDs, method handling and a generic error for
 a corrupted filesystem report. All 73 tests passed with PostgreSQL,
 at 97.46% line and 92.02% branch coverage. The endpoint is local-only.
 Authenticated scan submission and job status remain pending.
+
+## Durable local scan jobs
+
+The PostgreSQL fixture service accepts idempotent REST submissions and
+returns durable job status and a report URL on completion. The job
+processor checks the original fixture fingerprint, claims with a lease,
+and writes successful reports atomically with completion. The real
+database tests verify concurrent replay, restart recovery, exclusive
+leases, stale completion rejection and retry exhaustion. All 75 tests
+passed with 97.39% line and 92.08% branch coverage. Jobs are limited to
+the configured local fixture. A separated worker broker remains pending.
