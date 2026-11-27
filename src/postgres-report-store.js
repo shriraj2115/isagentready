@@ -25,6 +25,10 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
         report_json text NOT NULL CHECK (octet_length(report_json) <= 262144)
       );
       CREATE INDEX IF NOT EXISTS scanner_reports_saved_idx ON scanner_reports (saved_at DESC, id);
+      CREATE TABLE IF NOT EXISTS scanner_report_entitlements (
+        report_id uuid PRIMARY KEY REFERENCES scanner_reports(id) ON DELETE CASCADE,
+        granted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+      );
       ${scanJobSchema}
     `);
   } catch (error) {
@@ -33,6 +37,17 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
   }
   const admissionPool = reportPool(connectionString, 2);
   const workerPool = reportPool(connectionString, 2);
+  async function readReport(id, entitled) {
+    const { rows: [row] } = await pool.query(entitled ? `
+      SELECT CASE WHEN entitlement.report_id IS NOT NULL THEN report.report_json END AS report_json
+      FROM scanner_reports AS report
+      LEFT JOIN scanner_report_entitlements AS entitlement ON entitlement.report_id = report.id
+      WHERE report.id = $1
+    ` : 'SELECT report_json FROM scanner_reports WHERE id = $1', [id]);
+    if (!row) throw Object.assign(new Error('Report not found'), { code: 'ENOENT' });
+    if (row.report_json === null) throw Object.assign(new Error('Report is locked'), { code: 'REPORT_LOCKED' });
+    return Buffer.from(row.report_json, 'utf8');
+  }
   return {
     jobs: postgresScanJobs({ pool, admissionPool, workerPool, maxPending }),
     async list() {
@@ -41,10 +56,17 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
       );
       return rows;
     },
-    async read(id) {
-      const { rows } = await pool.query('SELECT report_json FROM scanner_reports WHERE id = $1', [id]);
-      if (!rows.length) throw Object.assign(new Error('Report not found'), { code: 'ENOENT' });
-      return Buffer.from(rows[0].report_json, 'utf8');
+    read: (id) => readReport(id, false),
+    readEntitled: (id) => readReport(id, true),
+    async grantReportAccess(id) {
+      const { rows: [{ found }] } = await pool.query(`
+        WITH target AS (SELECT id FROM scanner_reports WHERE id = $1), granted AS (
+          INSERT INTO scanner_report_entitlements (report_id) SELECT id FROM target
+          ON CONFLICT (report_id) DO NOTHING
+        )
+        SELECT EXISTS (SELECT 1 FROM target) AS found
+      `, [id]);
+      return found;
     },
     async save(id, json) {
       await pool.query('INSERT INTO scanner_reports (id, report_json) VALUES ($1, $2)', [id, json]);

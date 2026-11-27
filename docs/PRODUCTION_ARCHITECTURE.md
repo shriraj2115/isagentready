@@ -185,7 +185,7 @@ submissions above capacity return 503 with `Retry-After`; accepted
 idempotency keys remain replayable. Local
 `GET /v1/reports/{id}/preview` returns only the fixed report projection.
 It uses the existing local access boundary. Public gateway deployment,
-tenant-scoped preview access, paid entitlements, payment integration,
+tenant-scoped preview access, payment-backed entitlements,
 separate feature workers and production load validation remain pending.
 Any payment action requires explicit owner approval.
 
@@ -197,6 +197,27 @@ including those waiting to read the fixture or acquire a connection.
 Excess submissions receive 503 with `Retry-After`. All three pools share
 one database. Plan connection capacity for all service instances and
 measure production traffic limits with load testing.
+
+### Local report access grants
+
+Set `ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT=1` on the PostgreSQL-backed
+fixture service to exercise the report access policy. In this mode,
+`GET /reports/{id}` shows a preview until the report has a stored grant.
+The JSON preview remains available through `GET /v1/reports/{id}/preview`.
+Full REST responses and downloads return 403 for locked reports.
+Comparisons require a grant for both reports. The service uses the same
+saved assessment and findings before and after a grant.
+
+From a trusted local shell configured with the same
+`ISAGENTREADY_DATABASE_URL`, run
+`node src/grant-fixture-report.js <report-id>` to open the full report.
+Repeated grants for the same report are safe. PostgreSQL links grants to
+saved report IDs and the full read checks the grant in the same query.
+The backup and restore drill verifies the grant records alongside reports
+and jobs. This is a single-operator mode. Grants are currently per report,
+and account ownership, tenant isolation and purchase verification remain
+production requirements. Default loopback mode retains its existing
+operator access.
 
 ### Local queue monitoring
 

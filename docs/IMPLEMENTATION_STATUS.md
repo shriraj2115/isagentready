@@ -811,3 +811,24 @@ integration and PostgreSQL report and job restore drill. The timing sample
 is for a local, finite burst using the in-process fixture worker. Sustained
 traffic and production gateway performance remain to be measured. Hosted
 CI was skipped while billing remained unverified.
+
+## Report preview and full report access
+
+The local PostgreSQL service supports an opt-in entitlement policy for
+saved reports. A locked report renders a browser preview and keeps its
+JSON preview available under the existing REST access rules. Full REST
+responses and JSON downloads require a stored per-report grant, and a
+comparison requires grants for both reports. The full read checks access
+in the same database query that reads the report. A trusted local shell
+can grant access idempotently using the report ID.
+
+The PostgreSQL integration verified escaped preview content, blocked full
+responses and downloads, forged entitlement header rejection, comparison
+with both grants, concurrent repeated grants, and access after service
+restart. The backup and restore drill also compared entitlement rows.
+
+All 89 tests passed locally with PostgreSQL 17 Alpine. Coverage was
+96.74% of lines and 90.90% of branches. Hosted CI was skipped while billing
+remained unverified. The entitlement policy currently uses the local
+single-operator model. Account-based permissions and payment verification
+remain pending.

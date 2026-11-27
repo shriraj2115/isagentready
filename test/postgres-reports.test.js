@@ -75,6 +75,104 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   assert.equal((await fetch(reopened.origin + '/reports/00000000-0000-0000-0000-000000000000')).status, 404);
 });
 
+test('enforces report grants across previews, full views, exports and comparisons', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 15000,
+}, async (t) => {
+  const { execFile, spawn } = await import('node:child_process');
+  const { randomUUID } = await import('node:crypto');
+  const { promisify } = await import('node:util');
+  const { scanFixtureBytes } = await import('../src/controlled-fixture.js');
+  const { addReportIntegrity } = await import('../src/report-integrity.js');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const env = {
+    ISAGENTREADY_DATABASE_URL: process.env.ISAGENTREADY_TEST_DATABASE_URL,
+    ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT: '1',
+    ISAGENTREADY_API_TOKEN: 'fixture-report-grant-test-1234567890',
+  };
+  const store = await postgresReportStore(env.ISAGENTREADY_DATABASE_URL);
+  t.after(() => store.close());
+  const [first, second, missing] = Array.from({ length: 3 }, () => randomUUID());
+  const built = await scanFixtureBytes(Buffer.from('<html><main>Fixture</main>'));
+  const fullOnly = 'fixture-observation-available-with-grant';
+  const firstFinding = built.findings.find(({ status }) => status === 'fail');
+  firstFinding.evidence.observation = fullOnly;
+  firstFinding.remediation = '<script>escaped example</script>';
+  const report = addReportIntegrity(built);
+  const other = await scanFixtureBytes(Buffer.from('<html><title>Second</title><main>Fixture</main>'));
+  await store.save(first, JSON.stringify(report));
+  await store.save(second, JSON.stringify(other));
+
+  const grant = (id) => promisify(execFile)(process.execPath, ['src/grant-fixture-report.js', id], { env, timeout: 5000 });
+  async function start() {
+    const service = spawn(process.execPath, ['src/serve-fixture.js', 'test/fixtures/regression-baseline.html', '/unused'], {
+      env, stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    const closed = once(service, 'close');
+    t.after(async () => {
+      service.kill('SIGKILL');
+      await closed;
+    });
+    const [address] = await once(service.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+    const origin = new URL(address.toString().trim()).origin;
+    return {
+      get: (path, headers) => fetch(origin + path, { headers, signal: AbortSignal.timeout(5000) }),
+      stop: async () => {
+        service.kill('SIGTERM');
+        assert.deepEqual(await closed, [0, null]);
+      },
+    };
+  }
+  const service = await start();
+  const api = '/v1/reports/' + first;
+  const html = '/reports/' + first;
+  const compare = '/compare?before=' + first + '&after=' + second;
+  const token = { authorization: 'Bearer ' + env.ISAGENTREADY_API_TOKEN };
+  assert.equal((await service.get(api + '/preview')).status, 401);
+  const preview = await service.get(api + '/preview', token);
+  assert.equal(preview.status, 200);
+  const projected = await preview.json();
+  assert.ok(!JSON.stringify(projected).includes(fullOnly));
+  assert.equal(projected.examples.length, 2);
+  assert.ok(projected.additionalIssueCount > 0);
+  const locked = await service.get(api, { ...token, 'x-report-entitlement': 'granted' });
+  assert.equal(locked.status, 403);
+  assert.deepEqual(await locked.json(), { error: 'report-locked', previewUrl: api + '/preview' });
+  const lockedPage = await service.get(html);
+  assert.equal(lockedPage.status, 200);
+  const markup = await lockedPage.text();
+  assert.match(markup, /Full report locked/);
+  assert.match(markup, /&lt;script&gt;escaped example&lt;\/script&gt;/);
+  assert.doesNotMatch(markup, /fixture-observation-available-with-grant|Download JSON|<script>/);
+  const download = await service.get(html + '.json');
+  assert.equal(download.status, 403);
+  assert.equal(download.headers.get('content-disposition'), null);
+  assert.equal((await service.get(compare)).status, 403);
+  assert.equal((await service.get('/v1/reports/' + missing, token)).status, 404);
+  assert.equal((await service.get('/reports/' + missing)).status, 404);
+  await assert.rejects(() => grant(missing), { code: 1, stderr: 'Report not found.\n' });
+
+  for (const result of await Promise.all([grant(first), grant(first)])) {
+    assert.deepEqual(JSON.parse(result.stdout), { reportId: first, access: 'granted' });
+  }
+  const unlocked = await service.get(api, token);
+  assert.equal(unlocked.status, 200);
+  assert.deepEqual(await unlocked.json(), report);
+  assert.match(await (await service.get(html)).text(), /fixture-observation-available-with-grant/);
+  assert.equal((await service.get(compare)).status, 403);
+  await grant(second);
+  assert.equal((await service.get(compare)).status, 200);
+  await service.stop();
+
+  const restarted = await start();
+  const exported = await restarted.get(html + '.json');
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-disposition'), /^attachment;/);
+  assert.deepEqual(await exported.json(), report);
+  assert.deepEqual(await (await restarted.get(api + '/preview', token)).json(), projected);
+  await restarted.stop();
+});
+
 test('persists and processes idempotent REST scans after reopening the server', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
   timeout: 12000,

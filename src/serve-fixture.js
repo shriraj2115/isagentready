@@ -32,6 +32,10 @@ try {
   const connection = process.env.ISAGENTREADY_DATABASE_URL;
   const brokerSocket = process.env.ISAGENTREADY_BROKER_SOCKET;
   const maxPending = process.env.ISAGENTREADY_MAX_PENDING_SCANS;
+  const entitlementMode = process.env.ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT ?? '0';
+  if (entitlementMode !== '0' && entitlementMode !== '1') {
+    throw new Error('Set ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT to 0 or 1');
+  }
   if (brokerSocket && !connection) throw new Error('Fixture broker requires PostgreSQL');
   store = connection ? await postgresReportStore(connection, {
     maxPending: maxPending === undefined ? undefined : Number(maxPending),
@@ -45,7 +49,8 @@ try {
     stopWorker = startFixtureJobs(store.jobs, fixture);
   }
   server = createLocalReportServer({ fixture, directory, store,
-    apiToken: process.env.ISAGENTREADY_API_TOKEN, brokerSnapshot: broker?.snapshot });
+    apiToken: process.env.ISAGENTREADY_API_TOKEN, brokerSnapshot: broker?.snapshot,
+    requireReportEntitlement: entitlementMode === '1' });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   for (const signal of ['SIGINT', 'SIGTERM']) {

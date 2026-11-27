@@ -1,4 +1,4 @@
-import { reportPreview } from './report-preview.js';
+import { renderLockedReportPreview, reportPreview } from './report-preview.js';
 import { loadJobFixture } from './fixture-job-worker.js';
 import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js';
 import { comparisonHtml } from './comparison-html.js';
@@ -62,17 +62,20 @@ function renderJob(job) {
   { formAction: "'self'" });
 }
 
-async function loadReport(store, id) {
-  const bytes = await store.read(id);
+async function loadReport(store, id, requireEntitlement = false) {
+  const bytes = requireEntitlement ? await store.readEntitled(id) : await store.read(id);
   const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   verifyReportIntegrity(report);
   return report;
 }
 
 export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory),
-  apiToken, brokerSnapshot }) {
+  apiToken, brokerSnapshot, requireReportEntitlement = false }) {
   if (apiToken !== undefined && (typeof apiToken !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(apiToken))) {
     throw new Error('REST token must have 32 to 128 URL-safe characters');
+  }
+  if (requireReportEntitlement && typeof store.readEntitled !== 'function') {
+    throw new Error('Report entitlements require the PostgreSQL store');
   }
   const hash = (value) => createHash('sha256').update(value).digest();
   const expected = apiToken === undefined ? null : hash('Bearer ' + apiToken);
@@ -179,10 +182,11 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
         return send(405, '{"error":"method-not-allowed"}', 'application/json');
       }
       try {
-        const report = await loadReport(store, id);
+        const report = await loadReport(store, id, requireReportEntitlement && !preview);
         return send(200, JSON.stringify(preview ? reportPreview(report) : report), 'application/json');
       } catch (error) {
         if (error.code === 'ENOENT') return send(404, '{"error":"not-found"}', 'application/json');
+        if (error.code === 'REPORT_LOCKED') return json(403, { error: 'report-locked', previewUrl: '/v1/reports/' + id + '/preview' });
         return send(500, '{"error":"report-unavailable"}', 'application/json');
       }
     }
@@ -233,20 +237,28 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
         if (query.size !== 2 || ids.some((id) => !reportFile.test(id + '.json'))) {
           return send(400, 'Select two saved reports.');
         }
-        const [before, after] = await Promise.all(ids.map((id) => loadReport(store, id)));
+        const [before, after] = await Promise.all(ids.map((id) => loadReport(store, id, requireReportEntitlement)));
         return send(200, comparisonHtml(compareReports(before, after)), 'text/html');
       }
       const path = request.url.startsWith('/reports/') ? request.url.slice('/reports/'.length) : '';
       const download = path.endsWith('.json');
       const id = reportFile.exec(download ? path : path + '.json')?.[1];
       if (request.method !== 'GET' || !id) return send(404, 'Report not found.');
-      const report = await loadReport(store, id);
+      let report;
+      try {
+        report = await loadReport(store, id, requireReportEntitlement);
+      } catch (error) {
+        if (error.code !== 'REPORT_LOCKED' || download) throw error;
+        const preview = reportPreview(await loadReport(store, id));
+        return send(200, renderLockedReportPreview(preview), 'text/html');
+      }
       if (download) {
         response.setHeader('content-disposition', `attachment; filename="isagentready-${id}.json"`);
         return send(200, JSON.stringify(report, null, 2) + '\n', 'application/json');
       }
       return send(200, renderReport(report, { downloadUrl: `/reports/${id}.json` }), 'text/html');
     } catch (error) {
+      if (error.code === 'REPORT_LOCKED') return send(403, 'Full report access is locked.');
       return send(error.code === 'ENOENT' && request.method === 'GET' ? 404 : 500,
         'Report operation failed.');
     }

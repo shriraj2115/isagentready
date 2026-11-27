@@ -6,6 +6,11 @@ import { join } from 'node:path';
 import { createLocalReportServer } from '../src/local-reports.js';
 import test from 'node:test';
 
+test('entitlement mode rejects a filesystem report store', () => {
+  assert.throws(() => createLocalReportServer({ directory: '/unused', requireReportEntitlement: true }),
+    /Report entitlements require the PostgreSQL store/);
+});
+
 test('queue operations require a configured token and bound in-flight database reads', {
   timeout: 8000,
 }, async (t) => {
