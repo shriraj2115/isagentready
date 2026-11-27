@@ -184,8 +184,8 @@ The current local fixture slice caps queued and running jobs together
 submissions above capacity return 503 with `Retry-After`; accepted
 idempotency keys remain replayable. Local
 `GET /v1/reports/{id}/preview` returns only the fixed report projection.
-It uses the existing local access boundary. Public gateway deployment,
-tenant-scoped preview access, payment-backed entitlements,
+It uses the configured local access boundary. Public gateway deployment,
+customer sign-in and payment-backed entitlements,
 separate feature workers and production load validation remain pending.
 Any payment action requires explicit owner approval.
 
@@ -217,7 +217,32 @@ The backup and restore drill verifies the grant records alongside reports
 and jobs. This is a single-operator mode. Grants are currently per report,
 and account ownership, tenant isolation and purchase verification remain
 production requirements. Default loopback mode retains its existing
-operator access.
+operator access for unscoped reports.
+
+### Local workspace REST access
+
+Set `ISAGENTREADY_WORKSPACE_TOKENS` on the PostgreSQL fixture service to
+a JSON object mapping stable workspace IDs to distinct, randomly generated
+bearer tokens. IDs use 1 to 64 lowercase letters, digits, hyphens and
+underscores and start with a letter or digit. Tokens use the same URL-safe
+format as the existing operator token. Keep all credentials out of Git.
+
+In workspace mode, a workspace token authenticates scan submission, scan
+status, cancellation, report previews and full report reads. The workspace
+comes from the authenticated token. Idempotency keys are unique within a
+workspace and the global queue capacity still applies across workspaces.
+Scans and reports owned by other workspaces return 404. The worker preserves
+ownership when it saves a report. Full report access requires both ownership
+and a stored grant. The optional operator token remains separate and can
+access only the queue monitoring route in this mode.
+
+Workspace mode serves the REST API only. The loopback browser routes,
+including downloads and comparisons, remain available in default mode for
+unscoped records. Schema upgrades keep existing records in that original
+scope. Update every service instance against a shared database before
+enabling workspaces. Pre-upgrade binaries do not filter reads by workspace.
+This mode exercises tenant boundaries with operator-managed tokens. It does
+not provide customer sign-in, token rotation workflows or per-workspace quotas.
 
 ### Local queue monitoring
 

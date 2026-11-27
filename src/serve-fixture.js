@@ -42,15 +42,15 @@ try {
   }) : undefined;
   if (!store) await mkdir(directory, { recursive: true, mode: 0o700 });
   let broker;
+  server = createLocalReportServer({ fixture, directory, store, apiToken: process.env.ISAGENTREADY_API_TOKEN,
+    brokerSnapshot: () => broker?.snapshot(), requireReportEntitlement: entitlementMode === '1',
+    workspaceTokens: process.env.ISAGENTREADY_WORKSPACE_TOKENS });
   if (brokerSocket) {
     broker = await startFixtureBroker(store.jobs, brokerSocket);
     stopWorker = broker.close;
   } else if (store) {
     stopWorker = startFixtureJobs(store.jobs, fixture);
   }
-  server = createLocalReportServer({ fixture, directory, store,
-    apiToken: process.env.ISAGENTREADY_API_TOKEN, brokerSnapshot: broker?.snapshot,
-    requireReportEntitlement: entitlementMode === '1' });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   for (const signal of ['SIGINT', 'SIGTERM']) {

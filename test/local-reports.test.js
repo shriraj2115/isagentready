@@ -11,6 +11,20 @@ test('entitlement mode rejects a filesystem report store', () => {
     /Report entitlements require the PostgreSQL store/);
 });
 
+test('workspace credential configuration rejects ambiguous credentials and filesystem mode', () => {
+  const token = 'fixture-workspace-test-credential-123';
+  const store = { jobs: {}, readEntitled() {} };
+  for (const workspaceTokens of ['{', 'null', '[]', '{}', JSON.stringify({ Bad: token }),
+    JSON.stringify({ alpha: 5 }), JSON.stringify({ alpha: 'short' }), JSON.stringify({ alpha: token, beta: token })]) {
+    assert.throws(() => createLocalReportServer({ store, workspaceTokens }), /Workspace tokens must be a JSON object/);
+  }
+  const workspaceTokens = JSON.stringify({ alpha: token });
+  assert.throws(() => createLocalReportServer({ store, workspaceTokens, apiToken: token }),
+    /Workspace tokens must be a JSON object/);
+  assert.throws(() => createLocalReportServer({ directory: '/unused', workspaceTokens }),
+    /Workspace tokens require the PostgreSQL store/);
+});
+
 test('queue operations require a configured token and bound in-flight database reads', {
   timeout: 8000,
 }, async (t) => {

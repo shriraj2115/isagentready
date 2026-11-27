@@ -832,3 +832,25 @@ All 89 tests passed locally with PostgreSQL 17 Alpine. Coverage was
 remained unverified. The entitlement policy currently uses the local
 single-operator model. Account-based permissions and payment verification
 remain pending.
+
+## Workspace ownership for the fixture REST API
+
+The PostgreSQL fixture service can now authenticate separate workspaces
+with operator-managed bearer tokens. Scan submission, status, cancellation
+and report queries use the workspace derived from the credential. Two
+workspaces can reuse an idempotency key independently. Worker completion
+copies ownership from the leased job when it saves the report. Full access
+requires both ownership and a stored grant. The operator credential remains
+separate for queue metrics, and workspace mode serves REST only.
+
+The real PostgreSQL tests verified independent submissions and retries,
+cross-workspace denial even after a grant, owner cancellation, operator
+separation and report ownership after brokered execution. The upgrade test
+migrated old job and report rows into the unscoped operator view and
+verified that the scoped API does not inherit those records.
+
+All 91 tests passed locally with PostgreSQL 17 Alpine, including the
+isolated Docker worker and the database restore drill. Coverage was 96.83%
+of lines and 91.23% of branches. Hosted CI was skipped while billing
+remained unverified. Customer sign-in, managed token lifecycle,
+per-workspace quotas and purchase verification remain pending.

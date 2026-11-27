@@ -368,12 +368,11 @@ test('reclaims expired leases and prevents a stale worker from completing a scan
 
 });
 
-test('upgrades the existing scan state constraint and preserves jobs', {
+test('upgrades existing jobs and reports into the local operator scope', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
   timeout: 12000,
 }, async (t) => {
   const { default: pg } = await import('pg');
-  const { scanJobSchema } = await import('../src/postgres-scan-jobs.js');
   const { postgresReportStore } = await import('../src/postgres-report-store.js');
   const connection = new URL(process.env.ISAGENTREADY_TEST_DATABASE_URL);
   const schema = 'legacy_scan_jobs';
@@ -383,16 +382,128 @@ test('upgrades the existing scan state constraint and preserves jobs', {
   t.after(() => admin.end());
 
   await admin.query('CREATE SCHEMA legacy_scan_jobs');
-  const oldSchema = scanJobSchema.replace(/DO \$migration\$[\s\S]*?\$migration\$;/, '')
-    .replace(", 'cancelled'", '');
-  await admin.query(oldSchema);
+  await admin.query(`
+    CREATE TABLE scanner_reports (
+      id uuid PRIMARY KEY, saved_at timestamptz NOT NULL DEFAULT clock_timestamp(), report_json text NOT NULL
+    );
+    CREATE TABLE fixture_scan_jobs (
+      id uuid PRIMARY KEY, request_key text NOT NULL UNIQUE, fixture_sha256 text NOT NULL,
+      state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'completed', 'failed')),
+      created_at timestamptz NOT NULL DEFAULT clock_timestamp(), attempts integer NOT NULL DEFAULT 0,
+      lease_id uuid, lease_until timestamptz, error_code text
+    );
+  `);
   const id = '05000000-0000-0000-0000-000000000000';
   await admin.query('INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256) VALUES ($1, $2, $3)',
     [id, 'old-job', '0'.repeat(64)]);
+  await admin.query('INSERT INTO scanner_reports (id, report_json) VALUES ($1, $2)', [id, '{}']);
   const store = await postgresReportStore(connection.href);
   t.after(() => store.close());
   assert.equal((await store.jobs.status(id)).state, 'queued');
   assert.equal((await store.jobs.cancel(id)).state, 'cancelled');
+  assert.equal((await store.jobs.submit('old-job', '0'.repeat(64))).id, id);
+  assert.notEqual((await store.jobs.submit('old-job', '0'.repeat(64), 'workspace')).id, id);
+  assert.equal((await store.read(id)).toString(), '{}');
+  await assert.rejects(store.read(id, 'workspace'), { code: 'ENOENT' });
+});
+
+test('workspace credentials isolate idempotency, scan writes and report access', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 18000,
+}, async (t) => {
+  const { execFile, spawn } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connection = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const directory = await mkdtemp(join(tmpdir(), 'iar-workspaces-'));
+  const socket = join(directory, 'worker.sock');
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const alpha = 'fixture-alpha-workspace-test-credential';
+  const beta = 'fixture-beta-workspace-test-credential';
+  const operator = 'fixture-operations-test-credential';
+  const service = spawn(process.execPath, ['src/serve-fixture.js', fixture, directory], {
+    env: {
+      ISAGENTREADY_DATABASE_URL: connection,
+      ISAGENTREADY_BROKER_SOCKET: socket,
+      ISAGENTREADY_API_TOKEN: operator,
+      ISAGENTREADY_WORKSPACE_TOKENS: JSON.stringify({ alpha, beta }),
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const closed = once(service, 'close');
+  t.after(async () => {
+    service.kill('SIGKILL');
+    await closed;
+    await rm(directory, { recursive: true, force: true });
+  });
+  const [address] = await once(service.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+  const origin = new URL(address.toString().trim()).origin;
+  const request = (path, token, { method = 'GET', headers = {} } = {}) => fetch(origin + path, {
+    method, headers: { ...headers, ...(token && { authorization: 'Bearer ' + token }) },
+    signal: AbortSignal.timeout(5000),
+  });
+  const submit = async (token, key) => {
+    const response = await request('/v1/scans', token, { method: 'POST', headers: { 'idempotency-key': key } });
+    assert.equal(response.status, 202);
+    return response.json();
+  };
+  const [a, b] = await Promise.all([submit(alpha, 'shared-key'), submit(beta, 'shared-key')]);
+  assert.notEqual(a.id, b.id);
+  assert.deepEqual(await submit(alpha, 'shared-key'), a);
+  assert.deepEqual(await submit(beta, 'shared-key'), b);
+  assert.deepEqual(Object.keys(b).sort(), ['id', 'state']);
+
+  const scan = '/v1/scans/' + b.id;
+  assert.equal((await request(scan, undefined)).status, 401);
+  assert.equal((await request(scan, operator)).status, 401);
+  assert.equal((await request(scan, alpha, { headers: { 'x-workspace-id': 'beta' } })).status, 404);
+  assert.equal((await request(scan, alpha, { method: 'DELETE' })).status, 404);
+  assert.deepEqual(await (await request(scan, beta)).json(), b);
+  const cancelled = await submit(beta, 'cancel-own');
+  const cancelPath = '/v1/scans/' + cancelled.id;
+  const cancelledResponse = await request(cancelPath, beta, { method: 'DELETE' });
+  assert.equal(cancelledResponse.status, 200);
+  assert.equal((await cancelledResponse.json()).state, 'cancelled');
+  assert.equal((await request(cancelPath, alpha)).status, 404);
+  assert.equal((await request('/v1/ops/queue', alpha)).status, 401);
+  assert.equal((await request('/v1/ops/queue', operator)).status, 200);
+  for (const path of ['/', '/reports/' + b.id, '/reports/' + b.id + '.json', '/scans/' + b.id,
+    `/compare?before=${a.id}&after=${b.id}`]) {
+    assert.equal((await request(path, beta)).status, 404);
+  }
+
+  const run = promisify(execFile);
+  for (let index = 0; index < 2; index++) {
+    const worker = await run(process.execPath, ['src/run-brokered-fixture.js', socket, fixture], { env: {}, timeout: 8000 });
+    assert.deepEqual(JSON.parse(worker.stdout), { outcome: 'completed' });
+  }
+  assert.deepEqual(await (await request(scan, beta)).json(), {
+    id: b.id, state: 'completed', reportUrl: '/v1/reports/' + b.id,
+  });
+  const betaReport = '/v1/reports/' + b.id;
+  const alphaReport = '/v1/reports/' + a.id;
+  assert.equal((await request(alphaReport + '/preview', alpha)).status, 200);
+  assert.equal((await request(alphaReport + '/preview', beta)).status, 404);
+  assert.equal((await request(betaReport, alpha)).status, 404);
+  assert.equal((await request(betaReport + '/preview', alpha)).status, 404);
+  assert.equal((await request(betaReport + '/preview', beta)).status, 200);
+  assert.equal((await request(betaReport, beta)).status, 403);
+  assert.equal((await request(betaReport + '/unlock', beta, { method: 'POST' })).status, 404);
+
+  const store = await postgresReportStore(connection);
+  t.after(() => store.close());
+  assert.equal(await store.grantReportAccess(b.id), true);
+  const opened = await request(betaReport, beta);
+  assert.equal(opened.status, 200);
+  assert.equal((await opened.json()).assessment.score, 100);
+  assert.equal((await request(betaReport, alpha)).status, 404);
+  assert.equal((await request(alphaReport, alpha)).status, 403);
+  await assert.rejects(store.read(b.id), { code: 'ENOENT' });
+  assert.equal(await store.jobs.status(b.id), undefined);
+  assert.ok(!(await store.list()).some(({ id }) => id === b.id));
+  assert.ok(!(await store.jobs.list()).some(({ id }) => id === b.id));
+  service.kill('SIGTERM');
+  assert.deepEqual(await closed, [0, null]);
 });
 
 test('bounds concurrent submissions across service instances while preserving status and replays', {
