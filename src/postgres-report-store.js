@@ -1,0 +1,38 @@
+import pg from 'pg';
+
+export async function postgresReportStore(connectionString) {
+  const pool = new pg.Pool({ connectionString, max: 4, connectionTimeoutMillis: 3000,
+    statement_timeout: 5000, idleTimeoutMillis: 5000, allowExitOnIdle: true });
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS scanner_reports (
+        id uuid PRIMARY KEY,
+        saved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        report_json text NOT NULL CHECK (octet_length(report_json) <= 262144)
+      );
+      CREATE INDEX IF NOT EXISTS scanner_reports_saved_idx ON scanner_reports (saved_at DESC, id);
+    `);
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+  return {
+    async list() {
+      const { rows } = await pool.query(
+        'SELECT id, saved_at AS saved FROM scanner_reports ORDER BY saved_at DESC, id LIMIT 20',
+      );
+      return rows;
+    },
+    async read(id) {
+      const { rows } = await pool.query('SELECT report_json FROM scanner_reports WHERE id = $1', [id]);
+      if (!rows.length) throw Object.assign(new Error('Report not found'), { code: 'ENOENT' });
+      return Buffer.from(rows[0].report_json, 'utf8');
+    },
+    async save(id, json) {
+      await pool.query('INSERT INTO scanner_reports (id, report_json) VALUES ($1, $2)', [id, json]);
+    },
+    close() {
+      return pool.end();
+    },
+  };
+}

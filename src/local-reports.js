@@ -2,30 +2,13 @@ import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js
 import { comparisonHtml } from './comparison-html.js';
 import { compareReports } from './report-comparison.js';
 import { randomUUID } from 'node:crypto';
-import { opendir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
 import { scanFixture } from './controlled-fixture.js';
-import { readBoundedFile, saveReport } from './report-file.js';
+import { filesystemReportStore, reportFile } from './filesystem-report-store.js';
 import { reportPage } from './report-html.js';
 import { renderReport } from './render-report.js';
 
-const reportFile = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.json$/;
-
-async function renderIndex(directory) {
-  const recent = [];
-  for await (const entry of await opendir(directory)) {
-    const id = reportFile.exec(entry.name)?.[1];
-    if (!id || !entry.isFile()) continue;
-    const info = await stat(join(directory, entry.name)).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-      return null;
-    });
-    if (!info) continue;
-    recent.push({ id, saved: info.mtimeMs });
-    recent.sort((left, right) => right.saved - left.saved || left.id.localeCompare(right.id));
-    if (recent.length > 20) recent.pop();
-  }
+async function renderIndex(recent) {
   const items = recent.map(({ id, saved }) => {
     const timestamp = new Date(saved).toISOString();
     return `<li><a href="/reports/${id}">Report ${id.slice(0, 8)}</a> <time datetime="${timestamp}">${timestamp}</time></li>`;
@@ -44,14 +27,14 @@ async function renderIndex(directory) {
   { formAction: "'self'" });
 }
 
-async function loadReport(directory, id) {
-  const bytes = await readBoundedFile(join(directory, id + '.json'), 256 * 1024);
+async function loadReport(store, id) {
+  const bytes = await store.read(id);
   const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   verifyReportIntegrity(report);
   return report;
 }
 
-export function createLocalReportServer({ fixture, directory }) {
+export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory) }) {
   let scanning = false;
   return createServer(async (request, response) => {
     const host = `127.0.0.1:${request.socket.localPort}`;
@@ -66,7 +49,7 @@ export function createLocalReportServer({ fixture, directory }) {
 
     try {
       if (request.method === 'GET' && request.url === '/') {
-        return send(200, await renderIndex(directory), 'text/html');
+        return send(200, await renderIndex(await store.list()), 'text/html');
       }
       if (request.method === 'POST' && request.url === '/reports') {
         if (request.headers.origin !== `http://${host}`) return send(403, 'Request origin denied.');
@@ -75,7 +58,7 @@ export function createLocalReportServer({ fixture, directory }) {
         try {
           const report = addReportIntegrity(await scanFixture(fixture));
           const id = randomUUID();
-          await saveReport(join(directory, id + '.json'), JSON.stringify(report, null, 2) + '\n');
+          await store.save(id, JSON.stringify(report, null, 2) + '\n');
           return response.writeHead(303, { location: '/reports/' + id }).end();
         } finally {
           scanning = false;
@@ -87,14 +70,14 @@ export function createLocalReportServer({ fixture, directory }) {
         if (query.size !== 2 || ids.some((id) => !reportFile.test(id + '.json'))) {
           return send(400, 'Select two saved reports.');
         }
-        const [before, after] = await Promise.all(ids.map((id) => loadReport(directory, id)));
+        const [before, after] = await Promise.all(ids.map((id) => loadReport(store, id)));
         return send(200, comparisonHtml(compareReports(before, after)), 'text/html');
       }
       const path = request.url.startsWith('/reports/') ? request.url.slice('/reports/'.length) : '';
       const download = path.endsWith('.json');
       const id = reportFile.exec(download ? path : path + '.json')?.[1];
       if (request.method !== 'GET' || !id) return send(404, 'Report not found.');
-      const report = await loadReport(directory, id);
+      const report = await loadReport(store, id);
       if (download) {
         response.setHeader('content-disposition', `attachment; filename="isagentready-${id}.json"`);
         return send(200, JSON.stringify(report, null, 2) + '\n', 'application/json');

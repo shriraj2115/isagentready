@@ -1,0 +1,63 @@
+# Production architecture
+
+Use REST at the product boundary. The web application submits a scan,
+checks its status, and retrieves reports through the API. Scanning is a
+durable background job because DNS, HTTP and browser work can exceed a
+request timeout. A small application can host the UI and REST handlers in
+one service. PostgreSQL owns application state. Workers and training jobs
+have separate execution and trust boundaries.
+
+| Component | Responsibility |
+| --- | --- |
+| Web and REST API | Authenticate, enforce tenant access, validate input, apply quotas, enqueue jobs and serve reports. |
+| PostgreSQL | Store scan state, report metadata and findings, job leases, verified labels, dataset lineage and model review decisions. |
+| Worker broker | Lease work, accept bounded structured results and apply backpressure. Stand up a separate broker process if the API cannot keep its private worker routes isolated. |
+| Isolated scanner | Acquire permitted evidence under network policy and resource limits. Receive a scoped job claim and return results to the broker. |
+| Offline Docker trainer | Consume an authorized immutable dataset snapshot and produce a candidate and metrics. A separate operator workflow controls evaluation and promotion. |
+| Artifact storage | Hold private snapshots and model artifacts. Start on a backed-up volume. Add an S3-compatible adapter when a shared store is needed. |
+
+## Proposed REST and job flow
+
+- `POST /v1/scans` accepts a target and scope and returns `202 Accepted`
+  with a scan ID and status URL after a job and scan record are committed.
+  Scope idempotency keys to the caller and reject reuse with a different
+  request body.
+- `GET /v1/scans/{id}` returns queued, running, completed, failed or
+  cancelled status. Poll with backoff initially.
+- `GET /v1/reports/{id}` returns the versioned evidence, score scope and
+  verification guidance after checking the caller's access.
+- Use short-lived, job-scoped credentials on private broker calls to claim,
+  renew or complete a job. Workers have neither PostgreSQL credentials nor
+  artifact-store or training secrets. A short lease can be retried, so
+  report writes and completions must be idempotent. Keep Redis or an external
+  queue for the point where measurements justify moving beyond PostgreSQL.
+- Keep training ingestion outside the scan API. Verified outcomes require
+  explicit training permission and provenance, then flow into immutable
+  snapshots and independent evaluation. Model suggestions stay advisory.
+
+Use Docker Compose for local development and staging. Before public URL
+scanning, prove independent worker egress controls and browser sandboxing,
+tenant authorization, quota and timeout behavior, and backup restoration.
+Keep database access private, use a separate least-privilege app role and
+migration role in production, and collect queue age, scan failure rates,
+latency and resource use without logging sensitive URLs. External hosting,
+scaling and region choices remain contingent on S8N capacity and actual load.
+
+## Implemented PostgreSQL slice
+
+The local fixture service can persist reports in PostgreSQL. It keeps the
+existing file-store mode and report routes. The PostgreSQL store retains JSON
+as text so the existing checksum representation survives round trips; a UUID
+and timestamp are indexed separately. This slice uses an operator-trusted
+loopback service and development schema initialization. The REST endpoints,
+job broker, tenant authentication and production migrations above are
+proposed work.
+
+To try the database locally, set a private `ISAGENTREADY_POSTGRES_PASSWORD`
+and start `docker compose -f compose.postgres.yml up -d --wait`. Set
+`ISAGENTREADY_DATABASE_URL` to the local database connection string and run
+`node src/serve-fixture.js test/fixtures/regression-baseline.html reports`.
+Use a URL-encoded password in the connection string. The database mode
+uses the database for reports. The directory argument is used in file mode.
+`bash test/postgres-docker.sh` verifies the full suite with an isolated,
+temporary PostgreSQL instance and removes its test data on exit.

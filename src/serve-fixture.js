@@ -1,3 +1,4 @@
+import { postgresReportStore } from './postgres-report-store.js';
 import { mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createLocalReportServer } from './local-reports.js';
@@ -7,8 +8,11 @@ try {
     throw new Error('Usage: node src/serve-fixture.js <fixture.html> <report-directory>');
   }
   const [, , fixture, directory] = process.argv;
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const server = createLocalReportServer({ fixture, directory });
+  const connection = process.env.ISAGENTREADY_DATABASE_URL;
+  const store = connection ? await postgresReportStore(connection) : undefined;
+  if (!store) await mkdir(directory, { recursive: true, mode: 0o700 });
+  const server = createLocalReportServer({ fixture, directory, store });
+  if (store) server.on('close', () => { void store.close(); });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   process.stdout.write(`http://127.0.0.1:${server.address().port}/\n`);

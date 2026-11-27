@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFile, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { createLocalReportServer } from '../src/local-reports.js';
 import test from 'node:test';
 
 test('local service scans, persists and reopens a report across a restart', { timeout: 10000 }, async (t) => {
@@ -13,21 +12,12 @@ test('local service scans, persists and reopens a report across a restart', { ti
   const fixture = join(directory, 'page.html');
   await copyFile('test/fixtures/regression-baseline.html', fixture);
   const start = async () => {
-    const processHandle = spawn(process.execPath, [
-      'src/serve-fixture.js', fixture, directory,
-    ]);
-    const exited = once(processHandle, 'exit');
-    const stop = async () => {
-      processHandle.kill();
-      await exited;
-    };
-    t.after(stop);
-    const output = createInterface({ input: processHandle.stdout });
-    const [url] = await Promise.race([
-      once(output, 'line'),
-      exited.then(([status]) => { throw new Error(`Server exited with status ${status}`); }),
-    ]);
-    return { url: new URL(url), stop };
+    const server = createLocalReportServer({ fixture, directory });
+    const stop = () => new Promise((resolve) => server.close(resolve));
+    t.after(() => server.listening ? stop() : undefined);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return { url: new URL(`http://127.0.0.1:${server.address().port}/`), stop };
   };
 
   const first = await start();

@@ -20,7 +20,8 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci --ignore-scripts
-      - run: npm run test:coverage
+      - name: Run tests and coverage with PostgreSQL
+        run: bash test/postgres-docker.sh
       - name: Check the static scanner against positive and negative fixture baselines
         run: |
           report_dir=$(mktemp -d)

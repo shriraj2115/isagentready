@@ -564,3 +564,14 @@ locally and confirmed identical native/container output, loopback only,
 and rejected writes to the input and application directories. The test
 is included in CI. PostgreSQL integration and production scheduling remain
 pending.
+
+## PostgreSQL report storage and REST boundaries
+
+The local fixture scanner can use a real PostgreSQL report store while
+keeping the original filesystem mode. The Docker integration verified
+saving, listing and exporting a report after reopening the service and
+database connection, including checksum verification. The full database
+test run passed all 72 tests with 97.42% line and 92.05% branch coverage.
+The architecture document defines the proposed product REST contract,
+durable job workflow and storage and training boundaries. Public REST,
+auth, job broker and live URL scanning remain pending.
