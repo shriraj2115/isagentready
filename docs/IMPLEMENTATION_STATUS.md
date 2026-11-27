@@ -528,3 +528,12 @@ holdout size, prediction coverage and whole-holdout Brier gain. Invalid
 or contradictory artifacts fail separately from candidates held under the
 policy. The workflow leaves candidate artifacts and deployment state
 unchanged. All 70 tests and the coverage gate passed locally.
+
+## Reproduce a candidate during review
+
+The optional dataset argument rebuilds the candidate with the same code
+used by training. Review rejects changes to the dataset, model parameters
+or evaluation metrics when the rebuilt artifact differs. Existing
+two-argument reviews explicitly report unchecked reproduction. All 70
+tests passed locally, including synthetic candidate reproduction and
+rejection after changing metrics or dataset labels.

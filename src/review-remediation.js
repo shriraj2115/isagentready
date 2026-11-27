@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { buildRemediationCandidate } from './remediation-candidate.js';
 import { readBoundedFile } from './report-file.js';
 
 const fraction = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
@@ -44,12 +46,21 @@ function review(candidate, policy) {
 }
 
 try {
-  if (process.argv.length !== 4) {
-    throw new Error('Usage: node src/review-remediation.js <candidate.json> <policy.json>');
+  if (process.argv.length !== 4 && process.argv.length !== 5) {
+    throw new Error('Usage: node src/review-remediation.js <candidate.json> <policy.json> [dataset.json]');
   }
-  const [candidate, policy] = await Promise.all(process.argv.slice(2).map(readJson));
+  const [candidatePath, policyPath, datasetPath] = process.argv.slice(2);
+  const [candidate, policy] = await Promise.all([candidatePath, policyPath].map(readJson));
   const result = review(candidate, policy);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  let reproduction = 'unchecked';
+  if (datasetPath) {
+    const rebuilt = await buildRemediationCandidate(datasetPath);
+    if (!isDeepStrictEqual(candidate, rebuilt)) {
+      throw new Error('Candidate does not match the reproduced artifact');
+    }
+    reproduction = 'verified';
+  }
+  process.stdout.write(JSON.stringify({ ...result, reproduction }, null, 2) + '\n');
   if (result.reasons.length) process.exitCode = 2;
 } catch (error) {
   process.stderr.write(error.message + '\n');

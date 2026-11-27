@@ -50,6 +50,25 @@ test('trains reproducibly, validates holdout isolation, and abstains on unseen r
   assert.equal(analysis.abstained.length, 5);
   assert.deepEqual(await readFile(scan), original);
 
+  const policy = join(directory, 'policy.json');
+  await writeFile(policy, JSON.stringify({
+    version: 1, minHoldout: 1, minCoverage: 1, minBrierGain: 0.01,
+  }));
+  const reproduce = () => spawnSync(process.execPath, ['src/review-remediation.js',
+    output, policy, input], { encoding: 'utf8' });
+  const reviewed = reproduce();
+  assert.equal(reviewed.status, 2, reviewed.stderr);
+  assert.equal(JSON.parse(reviewed.stdout).reproduction, 'verified');
+  artifact.evaluation.candidateWithFallbackBrier = 0;
+  await writeFile(output, JSON.stringify(artifact));
+  const edited = reproduce();
+  assert.equal(edited.status, 1);
+  assert.match(edited.stderr, /does not match/);
+  await writeFile(output, bytes);
+  rows[3].improved = false;
+  await write();
+  assert.equal(reproduce().status, 1);
+
   rows[3].group = rows[0].group;
   await write();
   const leaked = run(join(directory, 'leaked.json'));
@@ -94,6 +113,7 @@ test('offline review holds synthetic or weak candidates and rejects contradictor
   const pass = await run(artifact);
   assert.equal(pass.status, 0, pass.stderr);
   assert.equal(JSON.parse(pass.stdout).decision, 'meets-offline-thresholds');
+  assert.equal(JSON.parse(pass.stdout).reproduction, 'unchecked');
   const held = await run({ ...artifact, datasetSource: 'synthetic',
     evaluation: { ...artifact.evaluation, total: 10, predicted: 0, abstained: 10, candidateWithFallbackBrier: 0.25 } });
   assert.equal(held.status, 2);

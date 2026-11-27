@@ -62,7 +62,10 @@ loss relative to the training-only baseline. The command holds synthetic
 candidates and reports every unmet threshold. Exit codes are 0 for meeting
 the offline thresholds, 2 for a hold, and 1 for invalid input.
 
-The check evaluates declared provenance and recorded metrics. It does not
-independently authenticate the dataset, rerun evaluation, compare an
-incumbent, or promote models. Reviewers still verify provenance and the
-sealed holdout before considering the candidate for rollout.
+For reproducible review, pass the original dataset as the third argument.
+The reviewer reruns training and holdout evaluation and requires the entire
+candidate artifact to match, including its dataset fingerprint. Reports
+show whether reproduction was verified or unchecked. Reproduction proves
+consistency with the supplied dataset and current trainer. Provenance
+authentication, independent sealed-holdout evaluation, incumbent
+comparison and promotion still require separate verification.
