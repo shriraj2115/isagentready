@@ -69,3 +69,13 @@ show whether reproduction was verified or unchecked. Reproduction proves
 consistency with the supplied dataset and current trainer. Provenance
 authentication, independent sealed-holdout evaluation, incumbent
 comparison and promotion still require separate verification.
+
+### Independent holdout evaluation
+
+Run `node src/evaluate-remediation-holdout.js candidate.json development.json independent.json`.
+The independent dataset uses the same version 1 row format and contains only
+holdout rows. It must use group and row identifiers distinct from both
+development splits. The command reproduces the candidate, evaluates on the
+separate data using the development-trained baseline, and emits separate
+dataset fingerprints and evaluation metrics. Independence depends on accurate
+group assignment and custody of the holdout. Keep it sealed from development.

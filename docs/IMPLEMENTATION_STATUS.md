@@ -537,3 +537,10 @@ or evaluation metrics when the rebuilt artifact differs. Existing
 two-argument reviews explicitly report unchecked reproduction. All 70
 tests passed locally, including synthetic candidate reproduction and
 rejection after changing metrics or dataset labels.
+
+## Independent remediation holdout
+
+Added an offline evaluator that reproduces a candidate and scores it on a
+separate holdout, rejecting reused development groups or row IDs. All 70
+tests passed locally, including independent evaluation and overlap rejection.
+The tested holdout was synthetic. Authorized real-site holdouts remain pending.

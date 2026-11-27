@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readBoundedFile } from './report-file.js';
 import { evaluateRemediation, trainRemediationModel } from './remediation-model.js';
 
-function validateDataset(dataset) {
+function validateDataset(dataset, holdoutOnly) {
   if (dataset?.version !== 1 || !['synthetic', 'authorized-labeled'].includes(dataset.source) ||
       !Array.isArray(dataset.rows)) throw new Error('Unsupported training dataset');
   const splits = new Map();
@@ -21,22 +21,37 @@ function validateDataset(dataset) {
   }
   const train = dataset.rows.filter(({ split }) => split === 'train');
   const holdout = dataset.rows.filter(({ split }) => split === 'holdout');
-  if (!train.length || !holdout.length) throw new Error('Training and holdout rows are required');
+  if (holdoutOnly) {
+    if (train.length || !holdout.length) throw new Error('Independent dataset must contain only holdout rows');
+  } else if (!train.length || !holdout.length) {
+    throw new Error('Training and holdout rows are required');
+  }
   return { train, holdout };
 }
 
-export async function buildRemediationCandidate(input) {
+export async function loadRemediationDataset(input, { holdoutOnly = false } = {}) {
   const bytes = await readBoundedFile(input, 1024 * 1024);
   const dataset = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  const { train, holdout } = validateDataset(dataset);
+  return {
+    ...validateDataset(dataset, holdoutOnly),
+    source: dataset.source,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+
+export function candidateFromDataset({ train, holdout, source, sha256 }) {
   const model = trainRemediationModel(train);
   return {
     schemaVersion: 1,
     status: 'candidate',
-    datasetSource: dataset.source,
-    datasetSha256: createHash('sha256').update(bytes).digest('hex'),
+    datasetSource: source,
+    datasetSha256: sha256,
     trainingRows: train.length,
     model,
     evaluation: evaluateRemediation(model, holdout, train),
   };
+}
+
+export async function buildRemediationCandidate(input) {
+  return candidateFromDataset(await loadRemediationDataset(input));
 }

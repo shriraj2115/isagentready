@@ -69,6 +69,29 @@ test('trains reproducibly, validates holdout isolation, and abstains on unseen r
   await write();
   assert.equal(reproduce().status, 1);
 
+  rows[3].improved = true;
+  await write();
+  const independent = join(directory, 'independent.json');
+  const independentRow = { ...rows[3], id: 'fresh-row', group: 'fresh-group' };
+  const evaluate = async (row) => {
+    await writeFile(independent, JSON.stringify({ version: 1, source: 'synthetic', rows: [row] }));
+    return spawnSync(process.execPath, ['src/evaluate-remediation-holdout.js',
+      output, input, independent], { encoding: 'utf8' });
+  };
+  const heldOut = await evaluate(independentRow);
+  assert.equal(heldOut.status, 0, heldOut.stderr);
+  const metrics = JSON.parse(heldOut.stdout);
+  assert.equal(metrics.kind, 'independent-holdout');
+  assert.notEqual(metrics.independentSha256, metrics.developmentSha256);
+  assert.equal(metrics.evaluation.baselineProbability, 4 / 6);
+  assert.equal(metrics.evaluation.predicted, 1);
+  for (const overlap of [{ group: rows[0].group }, { group: rows[3].group }, { id: rows[3].id }]) {
+    const leakedHoldout = await evaluate({ ...independentRow, ...overlap });
+    assert.equal(leakedHoldout.status, 1);
+    assert.match(leakedHoldout.stderr, /overlaps development/);
+  }
+  assert.match((await evaluate({ ...independentRow, split: 'train' })).stderr, /only holdout rows/);
+
   rows[3].group = rows[0].group;
   await write();
   const leaked = run(join(directory, 'leaked.json'));
