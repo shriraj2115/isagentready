@@ -87,3 +87,7 @@ Set `ISAGENTREADY_API_TOKEN` to a randomly generated URL-safe token of 32 to
 routes. This is a single-operator control for automation. The browser UI
 keeps its existing loopback trust model. Production use still requires
 authenticated principals and ownership checks for scans and reports.
+
+In PostgreSQL mode the browser form uses the same durable job store. Its
+status page displays queued, running, complete and failed states, with a
+report link on completion and recovery guidance on failure.

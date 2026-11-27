@@ -625,3 +625,12 @@ routes. The PostgreSQL integration verifies unauthorized, incorrect and
 authorized requests, same-key replays and conflict after fixture changes.
 The token guards the local API and is not tenant authorization. All 75
 tests and the backup restoration drill passed.
+
+## Scan status in the local browser
+
+In PostgreSQL mode, the browser scan form submits a durable job and opens
+a status page with refresh, success and failure guidance. A completed job
+links to its report. File mode retains the existing direct scan flow.
+Tests exercise the browser endpoint to report flow against PostgreSQL and
+verify a malformed fixture shows failure guidance without a report URL.
+All 75 tests and the database restore drill passed.

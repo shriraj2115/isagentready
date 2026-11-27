@@ -14,8 +14,11 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   const { postgresReportStore } = await import('../src/postgres-report-store.js');
   async function start() {
     const store = await postgresReportStore(process.env.ISAGENTREADY_TEST_DATABASE_URL);
-    const server = createLocalReportServer({ fixture: 'test/fixtures/regression-baseline.html', store });
+    const fixture = 'test/fixtures/regression-baseline.html';
+    const server = createLocalReportServer({ fixture, store });
+    const stopJobs = startFixtureJobs(store.jobs, fixture);
     const stop = async () => {
+      await stopJobs();
       await new Promise((resolve) => server.close(resolve));
       await store.close();
     };
@@ -30,7 +33,20 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
     method: 'POST', headers: { origin: first.origin }, redirect: 'manual',
   });
   assert.equal(scanned.status, 303);
-  const path = scanned.headers.get('location');
+  const statusPath = scanned.headers.get('location');
+  assert.match(statusPath, /^\/scans\//);
+  let path;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const page = await fetch(first.origin + statusPath);
+    assert.equal(page.status, 200);
+    const content = await page.text();
+    path = /href="(\/reports\/[^"]+)">Open report/.exec(content)?.[1];
+    if (path) break;
+    assert.match(content, /Refresh status/);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(path);
+  assert.equal((await fetch(first.origin + '/scans/invalid')).status, 404);
   await first.stop();
 
   const reopened = await start();
@@ -124,6 +140,25 @@ test('persists and processes idempotent REST scans after reopening the server', 
   const conflict = await fetch(second.origin + '/v1/scans', { method: 'POST', headers: opts });
   assert.equal(conflict.status, 409);
   assert.deepEqual(await conflict.json(), { error: 'idempotency-conflict' });
+  await writeFile(fixture, Buffer.from([0xff]));
+  const invalidFixture = await fetch(second.origin + '/v1/scans', {
+    method: 'POST', headers: { ...auth, 'idempotency-key': 'invalid-fixture' },
+  });
+  assert.equal(invalidFixture.status, 202);
+  const failedPath = invalidFixture.headers.get('location');
+  let failed;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    failed = await (await fetch(second.origin + failedPath, { headers: auth })).json();
+    if (failed.state === 'failed') break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.error, 'fixture-scan-failed');
+  assert.equal(failed.reportUrl, undefined);
+  const failurePage = await fetch(second.origin + '/scans/' + failed.id);
+  assert.equal(failurePage.status, 200);
+  assert.match(await failurePage.text(), /Check that the fixture is readable/);
+
 });
 
 test('reconnects after PostgreSQL closes an idle report connection', {

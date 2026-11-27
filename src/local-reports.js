@@ -28,6 +28,26 @@ async function renderIndex(recent) {
   { formAction: "'self'" });
 }
 
+const jobMessages = {
+  queued: 'Your scan is queued.',
+  running: 'Your scan is running.',
+  completed: 'Your report is ready.',
+  failed: 'The scan could not complete.',
+};
+const failureMessages = {
+  'fixture-changed': 'The fixture changed after submission. Start a new scan.',
+  'fixture-scan-failed': 'Check that the fixture is readable, valid UTF-8 and within the size limit.',
+  'retry-limit': 'The scan did not finish after three claims. Start a new scan.',
+};
+
+function renderJob(job) {
+  let next = '<p><a href="/scans/' + job.id + '">Refresh status</a></p>';
+  if (job.state === 'completed') next = '<p><a href="/reports/' + job.id + '">Open report</a></p>';
+  if (job.state === 'failed') next = `<p>${failureMessages[job.error_code] ?? 'Start a new scan.'}</p>`;
+  return reportPage('IsAgentReady scan status', `<h1>Scan status</h1>
+<p>${jobMessages[job.state]}</p>${next}<p><a href="/">Back to scanner</a></p>`);
+}
+
 async function loadReport(store, id) {
   const bytes = await store.read(id);
   const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
@@ -111,8 +131,18 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       if (request.method === 'GET' && request.url === '/') {
         return send(200, await renderIndex(await store.list()), 'text/html');
       }
+      if (store.jobs && request.method === 'GET' && request.url.startsWith('/scans/')) {
+        const id = reportFile.exec(request.url.slice('/scans/'.length) + '.json')?.[1];
+        const job = id ? await store.jobs.status(id) : undefined;
+        return job ? send(200, renderJob(job), 'text/html') : send(404, 'Scan not found.');
+      }
       if (request.method === 'POST' && request.url === '/reports') {
         if (request.headers.origin !== `http://${host}`) return send(403, 'Request origin denied.');
+        if (store.jobs) {
+          const { fingerprint } = await loadJobFixture(fixture);
+          const job = await store.jobs.submit(randomUUID(), fingerprint);
+          return response.writeHead(303, { location: '/scans/' + job.id }).end();
+        }
         if (scanning) return send(429, 'A fixture scan is already in progress.');
         scanning = true;
         try {
