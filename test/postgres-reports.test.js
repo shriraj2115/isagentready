@@ -118,6 +118,17 @@ test('persists and processes idempotent REST scans after reopening the server', 
   assert.equal(job.state, 'queued');
   const path = a.headers.get('location');
   assert.equal(path, '/v1/scans/' + job.id);
+  const queued = await submit({ ...auth, 'idempotency-key': 'cancel-fixture-1' });
+  assert.equal(queued.status, 202);
+  const cancelPath = queued.headers.get('location');
+  const cancel = (headers) => fetch(first.origin + cancelPath, { method: 'DELETE', headers });
+  assert.equal((await cancel({})).status, 401);
+  assert.equal((await cancel({ ...auth, origin: 'https://outside.invalid' })).status, 403);
+  const cancelled = await cancel(auth);
+  assert.equal(cancelled.status, 200);
+  const cancelledJob = await cancelled.json();
+  assert.equal(cancelledJob.state, 'cancelled');
+  assert.deepEqual(await (await cancel(auth)).json(), cancelledJob);
   await first.stop();
 
   const second = await start(true);
@@ -130,6 +141,11 @@ test('persists and processes idempotent REST scans after reopening the server', 
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.equal(status.state, 'completed');
+  assert.equal((await fetch(second.origin + path, { method: 'DELETE', headers: auth })).status, 409);
+  const cancelledStatus = await fetch(second.origin + cancelPath, { headers: auth });
+  assert.deepEqual(await cancelledStatus.json(), cancelledJob);
+  assert.equal((await fetch(second.origin + '/v1/reports/' + cancelledJob.id, { headers: auth })).status, 404);
+
   assert.equal((await fetch(second.origin + path)).status, 401);
   assert.equal((await fetch(second.origin + status.reportUrl)).status, 401);
   const report = await fetch(second.origin + status.reportUrl, { headers: auth });
@@ -220,4 +236,38 @@ test('reclaims expired leases and prevents a stale worker from completing a scan
   assert.deepEqual(await store.jobs.status(submitted.id), {
     id: submitted.id, state: 'failed', error_code: 'retry-limit',
   });
+  const cancelled = await store.jobs.submit('cancel-running-test', '0'.repeat(64));
+  const claimed = await store.jobs.claim();
+  assert.equal(claimed.id, cancelled.id);
+  assert.equal((await store.jobs.cancel(cancelled.id)).state, 'cancelled');
+  assert.equal(await store.jobs.finish(claimed, '{}', null), false);
+  await assert.rejects(store.read(cancelled.id), { code: 'ENOENT' });
+
+});
+
+test('upgrades the existing scan state constraint and preserves jobs', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { scanJobSchema } = await import('../src/postgres-scan-jobs.js');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connection = new URL(process.env.ISAGENTREADY_TEST_DATABASE_URL);
+  const schema = 'legacy_scan_jobs';
+  connection.searchParams.set('options', '-c search_path=' + schema);
+  const admin = new pg.Client({ connectionString: connection.href });
+  await admin.connect();
+  t.after(() => admin.end());
+
+  await admin.query('CREATE SCHEMA legacy_scan_jobs');
+  const oldSchema = scanJobSchema.replace(/DO \$migration\$[\s\S]*?\$migration\$;/, '')
+    .replace(", 'cancelled'", '');
+  await admin.query(oldSchema);
+  const id = '05000000-0000-0000-0000-000000000000';
+  await admin.query('INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256) VALUES ($1, $2, $3)',
+    [id, 'old-job', '0'.repeat(64)]);
+  const store = await postgresReportStore(connection.href);
+  t.after(() => store.close());
+  assert.equal((await store.jobs.status(id)).state, 'queued');
+  assert.equal((await store.jobs.cancel(id)).state, 'cancelled');
 });

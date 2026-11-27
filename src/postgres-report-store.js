@@ -11,6 +11,7 @@ export async function postgresReportStore(connectionString) {
   });
   try {
     await pool.query(`
+      SELECT pg_advisory_xact_lock(441906247);
       CREATE TABLE IF NOT EXISTS scanner_reports (
         id uuid PRIMARY KEY,
         saved_at timestamptz NOT NULL DEFAULT clock_timestamp(),

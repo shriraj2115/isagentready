@@ -646,3 +646,15 @@ initial Docker registry access for npm was unavailable in this environment,
 so the image uses the scanner dependencies from the host's lockfile install.
 CI runs the smoke check. The production live worker still needs a broker
 and independently enforced outbound policy.
+
+## Durable scan cancellation
+
+The local authenticated REST flow can cancel queued and running fixture
+scans. Repeated cancellation is idempotent. A cancelled job loses its lease,
+so a worker already processing the fixture cannot commit a report. The
+processor may finish its in-flight capture. Existing database state
+constraints are upgraded without dropping jobs.
+
+The configured Docker test image exceeded workspace disk capacity. All 76
+tests and the restore drill passed using a temporary PostgreSQL 17 Alpine
+image override. The repository keeps its original Docker image pin.

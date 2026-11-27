@@ -79,8 +79,7 @@ The local processor leases a job for 30 seconds and can reclaim an expired
 lease up to three total claims. Completion and report insertion commit
 together. A stale lease cannot complete a job. The processor currently
 runs in the same loopback service as the API and uses the shared store.
-A production broker, authenticated tenancy, independent egress, job
-cancellation and live URL input remain pending.
+A production broker, authenticated tenancy, independent egress and live URL input remain pending.
 
 Set `ISAGENTREADY_API_TOKEN` to a randomly generated URL-safe token of 32 to
 128 characters to require `Authorization: Bearer <token>` on local REST
@@ -104,3 +103,9 @@ network interfaces, no database credentials, read-only fixture input and
 a separate output mount. This independently exercises a closed network
 boundary for fixture scans. It is not connected to the API queue and
 does not prove production browser or live-URL egress controls.
+
+Cancel a queued or running fixture scan with `DELETE /v1/scans/{id}`.
+The response is 200 with state `cancelled`, including repeated cancellation.
+A completed or failed job returns 409 and a missing ID returns 404.
+Cancellation invalidates the active lease so any in-flight capture cannot
+publish a report. It does not interrupt a capture already in progress.

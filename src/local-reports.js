@@ -33,6 +33,7 @@ const jobMessages = {
   running: 'Your scan is running.',
   completed: 'Your report is ready.',
   failed: 'The scan could not complete.',
+  cancelled: 'The scan was cancelled.',
 };
 const failureMessages = {
   'fixture-changed': 'The fixture changed after submission. Start a new scan.',
@@ -43,6 +44,7 @@ const failureMessages = {
 function renderJob(job) {
   let next = '<p><a href="/scans/' + job.id + '">Refresh status</a></p>';
   if (job.state === 'completed') next = '<p><a href="/reports/' + job.id + '">Open report</a></p>';
+  if (job.state === 'cancelled') next = '';
   if (job.state === 'failed') next = `<p>${failureMessages[job.error_code] ?? 'Start a new scan.'}</p>`;
   return reportPage('IsAgentReady scan status', `<h1>Scan status</h1>
 <p>${jobMessages[job.state]}</p>${next}<p><a href="/">Back to scanner</a></p>`);
@@ -95,6 +97,12 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
           job = await store.jobs.submit(key, fingerprint);
           if (job.fixture_sha256 !== fingerprint) return json(409, { error: 'idempotency-conflict' });
           response.setHeader('location', '/v1/scans/' + job.id);
+        } else if (request.method === 'DELETE') {
+          if ((request.headers.origin && request.headers.origin !== `http://${host}`) ||
+              request.headers['sec-fetch-site'] === 'cross-site') return json(403, { error: 'origin-denied' });
+          const id = reportFile.exec(request.url.slice('/v1/scans/'.length) + '.json')?.[1];
+          if (id) job = await store.jobs.cancel(id);
+          if (job && job.state !== 'cancelled') return json(409, { error: 'scan-already-finished' });
         } else if (request.method === 'GET') {
           const id = reportFile.exec(request.url.slice('/v1/scans/'.length) + '.json')?.[1];
           if (id) job = await store.jobs.status(id);

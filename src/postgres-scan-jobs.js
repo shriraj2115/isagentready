@@ -5,13 +5,27 @@ export const scanJobSchema = `
     id uuid PRIMARY KEY,
     request_key text NOT NULL UNIQUE,
     fixture_sha256 text NOT NULL,
-    state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'completed', 'failed')),
+    state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     attempts integer NOT NULL DEFAULT 0,
     lease_id uuid,
     lease_until timestamptz,
     error_code text
   );
+  DO $migration$
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'fixture_scan_jobs'::regclass
+        AND conname = 'fixture_scan_jobs_state_check'
+        AND pg_get_constraintdef(oid) NOT LIKE '%cancelled%'
+    ) THEN
+      ALTER TABLE fixture_scan_jobs DROP CONSTRAINT fixture_scan_jobs_state_check,
+        ADD CONSTRAINT fixture_scan_jobs_state_check
+          CHECK (state IN ('queued', 'running', 'completed', 'failed', 'cancelled'));
+    END IF;
+  END
+  $migration$;
   CREATE INDEX IF NOT EXISTS fixture_scan_jobs_ready_idx
     ON fixture_scan_jobs (created_at, id) WHERE state IN ('queued', 'running');
 `;
@@ -32,6 +46,14 @@ export function postgresScanJobs(pool) {
         'SELECT id, state, error_code FROM fixture_scan_jobs WHERE id = $1', [id],
       );
       return rows[0];
+    },
+    async cancel(id) {
+      const { rows } = await pool.query(`
+        UPDATE fixture_scan_jobs SET state = 'cancelled', lease_id = NULL, lease_until = NULL
+        WHERE id = $1 AND state IN ('queued', 'running')
+        RETURNING id, state, error_code
+      `, [id]);
+      return rows[0] ?? this.status(id);
     },
     async claim() {
       await pool.query(`
