@@ -49,9 +49,13 @@ The local fixture service can persist reports in PostgreSQL. It keeps the
 existing file-store mode and report routes. The PostgreSQL store retains JSON
 as text so the existing checksum representation survives round trips; a UUID
 and timestamp are indexed separately. This slice uses an operator-trusted
-loopback service and development schema initialization. The REST endpoints,
-job broker, tenant authentication and production migrations above are
-proposed work.
+loopback service and development schema initialization. The local service implements the read-only route `GET /v1/reports/{id}`.
+It returns the same versioned JSON as report export, with `Cache-Control:
+no-store`. Invalid or missing IDs return 404. Other methods at a valid
+report path return 405. Storage or integrity failure returns a generic 500.
+This route shares the loopback-only operator boundary. Authenticated
+production access, scan submission, job status, the broker and production
+migrations remain proposed work.
 
 To try the database locally, set a private `ISAGENTREADY_POSTGRES_PASSWORD`
 and start `docker compose -f compose.postgres.yml up -d --wait`. Set

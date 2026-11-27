@@ -34,7 +34,24 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   assert.ok((await history.text()).includes(path));
   const download = await fetch(reopened.origin + path + '.json');
   assert.equal(download.status, 200);
-  assert.equal((await download.json()).assessment.score, 100);
+  const saved = await download.json();
+  assert.equal(saved.assessment.score, 100);
+  const endpoint = reopened.origin + '/v1' + path;
+  const api = await fetch(endpoint);
+  assert.equal(api.status, 200);
+  assert.match(api.headers.get('content-type'), /^application\/json/);
+  assert.equal(api.headers.get('cache-control'), 'no-store');
+  assert.equal(api.headers.get('content-disposition'), null);
+  assert.deepEqual(await api.json(), saved);
+  const write = await fetch(endpoint, { method: 'POST' });
+  assert.equal(write.status, 405);
+  assert.equal(write.headers.get('allow'), 'GET');
+  assert.deepEqual(await write.json(), { error: 'method-not-allowed' });
+  for (const id of ['invalid', '00000000-0000-0000-0000-000000000000']) {
+    const missing = await fetch(reopened.origin + '/v1/reports/' + id);
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { error: 'not-found' });
+  }
   assert.equal((await fetch(reopened.origin + '/reports/00000000-0000-0000-0000-000000000000')).status, 404);
 });
 

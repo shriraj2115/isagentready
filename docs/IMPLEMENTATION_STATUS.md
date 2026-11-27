@@ -589,3 +589,12 @@ Fixed unhandled idle PostgreSQL pool errors. The pool can discard a closed
 idle connection and reconnect on the next report operation. A real database
 test terminates an idle connection and verifies that listing still succeeds.
 All 73 tests passed with PostgreSQL, with 97.43% line and 92.06% branch coverage.
+
+## Read-only report REST endpoint
+
+The local service exposes `GET /v1/reports/{id}` with versioned JSON,
+checksum verification and no-store caching. Tests verify PostgreSQL
+readback, invalid and missing IDs, method handling and a generic error for
+a corrupted filesystem report. All 73 tests passed with PostgreSQL,
+at 97.46% line and 92.02% branch coverage. The endpoint is local-only.
+Authenticated scan submission and job status remain pending.

@@ -47,6 +47,23 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     };
     if (request.headers.host !== host) return send(421, 'Use the local scanner address.');
 
+    if (request.url.startsWith('/v1/')) {
+      const id = request.url.startsWith('/v1/reports/')
+        ? reportFile.exec(request.url.slice('/v1/reports/'.length) + '.json')?.[1] : undefined;
+      if (!id) return send(404, '{"error":"not-found"}', 'application/json');
+      if (request.method !== 'GET') {
+        response.setHeader('allow', 'GET');
+        return send(405, '{"error":"method-not-allowed"}', 'application/json');
+      }
+      try {
+        const report = await loadReport(store, id);
+        return send(200, JSON.stringify(report), 'application/json');
+      } catch (error) {
+        if (error.code === 'ENOENT') return send(404, '{"error":"not-found"}', 'application/json');
+        return send(500, '{"error":"report-unavailable"}', 'application/json');
+      }
+    }
+
     try {
       if (request.method === 'GET' && request.url === '/') {
         return send(200, await renderIndex(await store.list()), 'text/html');

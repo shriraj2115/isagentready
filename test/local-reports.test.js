@@ -95,6 +95,9 @@ test('local service scans, persists and reopens a report across a restart', { ti
   saved.findings[0].status = 'fail';
   await writeFile(savedPath, JSON.stringify(saved));
   compare.searchParams.set('before', ids[0]);
+  const unavailable = await fetch(new URL('/v1' + location, restarted.url));
+  assert.equal(unavailable.status, 500);
+  assert.deepEqual(await unavailable.json(), { error: 'report-unavailable' });
   for (const path of [location, location + '.json', compare]) {
     assert.equal((await fetch(new URL(path, restarted.url))).status, 500);
   }
