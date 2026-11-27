@@ -1,17 +1,21 @@
 import { postgresScanJobs, scanJobSchema } from './postgres-scan-jobs.js';
 import pg from 'pg';
 
+function reportPool(connectionString, max) {
+  const pool = new pg.Pool({ connectionString, max, connectionTimeoutMillis: 3000,
+    statement_timeout: 5000, idleTimeoutMillis: 5000, allowExitOnIdle: true });
+  // pg drops failed idle clients and establishes a fresh connection on demand.
+  pool.on('error', () => {
+    process.stderr.write('A PostgreSQL report connection closed unexpectedly.\n');
+  });
+  return pool;
+}
+
 export async function postgresReportStore(connectionString, { maxPending = 100 } = {}) {
   if (!Number.isSafeInteger(maxPending) || maxPending < 1) {
     throw new Error('Scan queue limit must be a positive integer');
   }
-  const pool = new pg.Pool({ connectionString, max: 4, connectionTimeoutMillis: 3000,
-    statement_timeout: 5000, idleTimeoutMillis: 5000, allowExitOnIdle: true });
-  // pg removes failed idle clients. Handle the pool event so the service
-  // can reconnect on the next operation instead of terminating.
-  pool.on('error', () => {
-    process.stderr.write('A PostgreSQL report connection closed unexpectedly.\n');
-  });
+  const pool = reportPool(connectionString, 4);
   try {
     await pool.query(`
       SELECT pg_advisory_xact_lock(441906247);
@@ -27,8 +31,9 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
     await pool.end();
     throw error;
   }
+  const admissionPool = reportPool(connectionString, 2);
   return {
-    jobs: postgresScanJobs(pool, maxPending),
+    jobs: postgresScanJobs(pool, admissionPool, maxPending),
     async list() {
       const { rows } = await pool.query(
         'SELECT id, saved_at AS saved FROM scanner_reports ORDER BY saved_at DESC, id LIMIT 20',
@@ -43,8 +48,8 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
     async save(id, json) {
       await pool.query('INSERT INTO scanner_reports (id, report_json) VALUES ($1, $2)', [id, json]);
     },
-    close() {
-      return pool.end();
+    async close() {
+      await Promise.all([pool.end(), admissionPool.end()]);
     },
   };
 }

@@ -692,3 +692,15 @@ All 77 tests and the PostgreSQL restore drill passed locally using
 PostgreSQL 17 Alpine. Hosted CI was skipped while billing was unverified.
 The production architecture records the gateway and feature budgets,
 server-side entitlements and production load validation still pending.
+
+## Keep reads responsive during stalled admissions
+
+Separated the PostgreSQL submission pool from report, status and worker
+queries, and bounded in-flight submissions per local API instance. A
+real PostgreSQL test holds the queue admission lock, occupies both
+submission connections, and verifies that the ninth request receives
+503 while report preview and job status still return 200. The other
+eight submissions complete after the lock is released.
+
+All 78 tests and the restore drill passed locally using PostgreSQL 17
+Alpine. Hosted CI was skipped while billing remained unverified.

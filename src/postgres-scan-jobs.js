@@ -31,10 +31,10 @@ export const scanJobSchema = `
     ON fixture_scan_jobs (created_at, id) WHERE state IN ('queued', 'running');
 `;
 
-export function postgresScanJobs(pool, maxPending) {
+export function postgresScanJobs(pool, admissionPool, maxPending) {
   return {
     async submit(key, fingerprint) {
-      const client = await pool.connect();
+      const client = await admissionPool.connect();
       try {
         await client.query('BEGIN');
         // Serialize admission across API instances so a simultaneous burst

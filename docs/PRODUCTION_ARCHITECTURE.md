@@ -148,3 +148,12 @@ It uses the existing local access boundary. Public gateway deployment,
 tenant-scoped preview access, paid entitlements, payment integration,
 separate feature workers and production load validation remain pending.
 Any payment action requires explicit owner approval.
+
+The local PostgreSQL service now gives submission transactions a dedicated
+two-connection pool. Report and status queries, cancellation and worker
+bookkeeping use the separate four-connection pool. A local server admits
+at most eight concurrent submission requests, including those waiting to
+read the fixture or acquire a database connection. Excess submissions
+receive 503 with `Retry-After`. Together with the shared queue cap this
+bounds local admission work. Both pools still share one database, and
+production traffic limits and database capacity require load testing.

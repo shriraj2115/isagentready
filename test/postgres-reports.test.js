@@ -344,3 +344,75 @@ test('bounds concurrent submissions across service instances while preserving st
   assert.equal(resumed.status, 202);
   accepted.push(await resumed.json());
 });
+
+test('serves report previews and job status while submission connections are blocked', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 15000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const { scanFixture } = await import('../src/controlled-fixture.js');
+  const connectionString = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const store = await postgresReportStore(connectionString);
+  const admin = new pg.Client({ connectionString });
+  const server = createLocalReportServer({ fixture, store });
+  t.after(async () => {
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await Promise.all([store.close(), admin.end()]);
+  });
+
+  const reportId = '06000000-0000-0000-0000-000000000000';
+  await store.save(reportId, JSON.stringify(await scanFixture(fixture)));
+  const existing = await store.jobs.submit('admission-stall-existing', '0'.repeat(64));
+  await store.jobs.cancel(existing.id);
+
+  await admin.connect();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await admin.query('SELECT pg_advisory_lock(441906248)');
+  const submissions = Array.from({ length: 9 }, (_, index) => fetch(origin + '/v1/scans', {
+    method: 'POST', headers: { 'idempotency-key': 'admission-stall-' + index },
+  }));
+  let finished;
+  try {
+    const overflow = await Promise.race(submissions);
+    assert.equal(overflow.status, 503);
+    assert.equal(overflow.headers.get('retry-after'), '5');
+
+    const lockWaiters = async () => {
+      const { rows } = await admin.query(`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+          AND query = 'SELECT pg_advisory_xact_lock(441906248)'
+      `);
+      return rows[0].waiting;
+    };
+    // The overflow response can arrive before both database clients enter
+    // the lock wait. Observe the actual wait before exercising the read pool.
+    for (let attempt = 0; attempt < 30 && await lockWaiters() < 2; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(await lockWaiters(), 2);
+
+    const [preview, status] = await Promise.all([
+      fetch(origin + '/v1/reports/' + reportId + '/preview'),
+      fetch(origin + '/v1/scans/' + existing.id),
+    ]);
+    assert.equal(preview.status, 200);
+    assert.equal((await preview.json()).assessment.score, 100);
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).state, 'cancelled');
+    assert.equal(await lockWaiters(), 2);
+  } finally {
+    await admin.query('SELECT pg_advisory_unlock(441906248)');
+    finished = await Promise.allSettled(submissions);
+    for (const result of finished) {
+      if (result.status === 'fulfilled' && result.value.status === 202) {
+        await store.jobs.cancel((await result.value.json()).id);
+      }
+    }
+  }
+  assert.equal(finished.filter((result) => result.value?.status === 202).length, 8);
+});

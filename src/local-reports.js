@@ -75,6 +75,18 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
   }
   const hash = (value) => createHash('sha256').update(value).digest();
   const expected = apiToken === undefined ? null : hash('Bearer ' + apiToken);
+  let submissionsInFlight = 0;
+  async function submitFixture(key) {
+    // Bound requests waiting for fixture I/O or an admission connection.
+    if (submissionsInFlight >= 8) return {};
+    submissionsInFlight++;
+    try {
+      const { fingerprint } = await loadJobFixture(fixture);
+      return { fingerprint, job: await store.jobs.submit(key, fingerprint) };
+    } finally {
+      submissionsInFlight--;
+    }
+  }
   let scanning = false;
   return createServer(async (request, response) => {
     const host = `127.0.0.1:${request.socket.localPort}`;
@@ -105,13 +117,13 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
               Number(request.headers['content-length'] ?? 0) !== 0 || request.headers['transfer-encoding']) {
             return json(400, { error: 'invalid-scan-request' });
           }
-          const { fingerprint } = await loadJobFixture(fixture);
-          job = await store.jobs.submit(key, fingerprint);
+          const admitted = await submitFixture(key);
+          job = admitted.job;
           if (!job) {
             response.setHeader('retry-after', '5');
             return json(503, { error: 'scan-queue-full' });
           }
-          if (job.fixture_sha256 !== fingerprint) return json(409, { error: 'idempotency-conflict' });
+          if (job.fixture_sha256 !== admitted.fingerprint) return json(409, { error: 'idempotency-conflict' });
           response.setHeader('location', '/v1/scans/' + job.id);
         } else if (request.method === 'DELETE') {
           if ((request.headers.origin && request.headers.origin !== `http://${host}`) ||
@@ -174,8 +186,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       if (request.method === 'POST' && request.url === '/reports') {
         if (request.headers.origin !== `http://${host}`) return send(403, 'Request origin denied.');
         if (store.jobs) {
-          const { fingerprint } = await loadJobFixture(fixture);
-          const job = await store.jobs.submit(randomUUID(), fingerprint);
+          const { job } = await submitFixture(randomUUID());
           if (!job) {
             response.setHeader('retry-after', '5');
             return send(503, 'The scan queue is full. Try again shortly.');
