@@ -1,0 +1,26 @@
+services:
+  scanner:
+    image: isagentready-fixture-scanner:local
+    build:
+      context: .
+      dockerfile: Dockerfile.fixture-scanner
+    user: "${SCANNER_UID:-1000}:${SCANNER_GID:-1000}"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    volumes:
+      - type: bind
+        source: ${SCANNER_INPUT:?Set SCANNER_INPUT to the fixture directory}
+        target: /input
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SCANNER_OUTPUT:?Set SCANNER_OUTPUT to the report directory}
+        target: /output
+        bind:
+          create_host_path: false

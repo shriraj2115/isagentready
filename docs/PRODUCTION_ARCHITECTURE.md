@@ -91,3 +91,16 @@ authenticated principals and ownership checks for scans and reports.
 In PostgreSQL mode the browser form uses the same durable job store. Its
 status page displays queued, running, complete and failed states, with a
 report link on completion and recovery guidance on failure.
+
+### Isolated fixture scanner
+
+Run `npm ci --ignore-scripts` before building the fixture scanner image.
+Its build context copies only the scanner's pure-JavaScript dependencies
+from that lockfile install and the fixture scanner source. Use
+`bash test/fixture-scanner-docker.sh` to build, isolate and compare a scan.
+
+The Compose job runs one controlled static fixture with no external
+network interfaces, no database credentials, read-only fixture input and
+a separate output mount. This independently exercises a closed network
+boundary for fixture scans. It is not connected to the API queue and
+does not prove production browser or live-URL egress controls.

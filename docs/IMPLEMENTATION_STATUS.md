@@ -634,3 +634,15 @@ links to its report. File mode retains the existing direct scan flow.
 Tests exercise the browser endpoint to report flow against PostgreSQL and
 verify a malformed fixture shows failure guidance without a report URL.
 All 75 tests and the database restore drill passed.
+
+## Isolated Docker fixture scans
+
+A separate fixture scanner image and Compose job run one static capture
+with no external networking, read-only input and no database credentials.
+The build context excludes documentation and model research. The local
+container smoke test verified non-root execution, loopback-only interfaces,
+read-only input, and no finding differences against native capture. The
+initial Docker registry access for npm was unavailable in this environment,
+so the image uses the scanner dependencies from the host's lockfile install.
+CI runs the smoke check. The production live worker still needs a broker
+and independently enforced outbound policy.
