@@ -54,8 +54,7 @@ It returns the same versioned JSON as report export, with `Cache-Control:
 no-store`. Invalid or missing IDs return 404. Other methods at a valid
 report path return 405. Storage or integrity failure returns a generic 500.
 This route shares the loopback-only operator boundary. Authenticated
-production access, scan submission, job status, the broker and production
-migrations remain proposed work.
+production access and production migrations remain proposed work.
 
 To try the database locally, set a private `ISAGENTREADY_POSTGRES_PASSWORD`
 and start `docker compose -f compose.postgres.yml up -d --wait`. Set
@@ -116,22 +115,31 @@ ISAGENTREADY_BROKER_SOCKET="$worker_dir/worker.sock" \
   node src/serve-fixture.js "$worker_dir/fixture.html" reports
 ```
 
-Submit a fixture scan to the printed loopback address. Build the worker
-image and run it once to consume one queued job.
+Submit fixture scans to the printed loopback address. Build the worker
+image and start it in continuous mode to process queued and future jobs.
 
 ```bash
 docker build -f Dockerfile.fixture-scanner -t isagentready-fixture-scanner:local .
-docker run --rm --network none --read-only --cap-drop ALL \
+docker run --rm --stop-timeout 15 --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --memory 256m --cpus 1 --pids-limit 64 \
   --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$worker_dir,dst=/worker,readonly" \
   isagentready-fixture-scanner:local \
-  /app/src/run-brokered-fixture.js /worker/worker.sock /worker/fixture.html
+  /app/src/run-brokered-fixture.js /worker/worker.sock /worker/fixture.html --watch
 ```
 
-The worker prints one outcome and exits. The local socket is a capability
-for trusted fixture workers. Production browser isolation, live URL egress
-and worker scheduling need separate validation.
+With `--watch`, one process holds at most one active job and polls every
+500 ms when idle. After a broker error, retries start at 500 ms and back
+off to at most eight seconds. Logs report failure and recovery transitions
+without including report contents. SIGINT and SIGTERM interrupt idle or
+retry waits and let a claim already in progress finish within its lease.
+Stop the worker before stopping the broker to allow active results to be
+saved. Omit `--watch` to process one claim and exit with one JSON outcome.
+
+The operator controls the number of workers. The local socket is a
+capability for trusted same-host workers with a fixed regular fixture file.
+Cross-host scheduling, production browser isolation, live URL egress and
+production load validation remain pending.
 
 Cancel a queued or running fixture scan with `DELETE /v1/scans/{id}`.
 The response is 200 with state `cancelled`, including repeated cancellation.

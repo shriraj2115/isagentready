@@ -419,11 +419,11 @@ test('serves report previews and job status while submission connections are blo
 
 test('hands a queued scan to a separate worker over the private broker', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
-  timeout: 20000,
+  timeout: 30000,
 }, async (t) => {
   const { execFile, spawn } = await import('node:child_process');
   const { promisify } = await import('node:util');
-  const { resolve } = await import('node:path');
+  const { basename, resolve } = await import('node:path');
   const run = promisify(execFile);
   const directory = await mkdtemp(join(tmpdir(), 'iar-worker-'));
   const fixture = join(directory, 'fixture.html');
@@ -453,15 +453,15 @@ test('hands a queued scan to a separate worker over the private broker', {
   const { id } = await scan.json();
   assert.equal((await fetch(origin + '/claim', { method: 'POST' })).status, 404);
   const workerImage = process.env.ISAGENTREADY_TEST_WORKER_IMAGE;
+  const dockerOptions = ['run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges', '--memory', '256m', '--cpus', '1', '--pids-limit', '64',
+    '--user', `${process.getuid()}:${process.getgid()}`, '--mount',
+    `type=bind,src=${directory},dst=/worker,readonly`];
+  const imageArgs = [workerImage, '/app/src/run-brokered-fixture.js', '/worker/worker.sock', '/worker/fixture.html'];
+  const nativeArgs = [resolve('src/run-brokered-fixture.js'), socket, fixture];
   const runWorker = () => workerImage
-    ? run('docker', ['run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
-      '--security-opt', 'no-new-privileges', '--memory', '256m', '--cpus', '1', '--pids-limit', '64',
-      '--user', `${process.getuid()}:${process.getgid()}`, '--mount',
-      `type=bind,src=${directory},dst=/worker,readonly`, workerImage,
-      '/app/src/run-brokered-fixture.js', '/worker/worker.sock', '/worker/fixture.html'],
-      { timeout: 8000 })
-    : run(process.execPath, [resolve('src/run-brokered-fixture.js'), socket, fixture],
-      { env: {}, timeout: 8000 });
+    ? run('docker', [...dockerOptions, ...imageArgs], { timeout: 8000 })
+    : run(process.execPath, nativeArgs, { env: {}, timeout: 8000 });
 
   assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'completed' });
   const status = await (await fetch(origin + '/v1/scans/' + id)).json();
@@ -478,6 +478,57 @@ test('hands a queued scan to a separate worker over the private broker', {
   const failed = await (await fetch(origin + pending.headers.get('location'))).json();
   assert.equal(failed.error, 'fixture-changed');
   assert.equal(failed.reportUrl, undefined);
+
+  await copyFile('test/fixtures/regression-baseline.html', fixture);
+  async function enqueue(key) {
+    const response = await submit(key);
+    assert.equal(response.status, 202);
+    return response.headers.get('location');
+  }
+  async function waitForReport(location) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const response = await fetch(origin + location);
+      assert.equal(response.status, 200);
+      const job = await response.json();
+      if (job.state === 'completed') {
+        const report = await fetch(origin + job.reportUrl);
+        assert.equal(report.status, 200);
+        assert.equal((await report.json()).assessment.score, 100);
+        return job.reportUrl;
+      }
+      assert.ok(['queued', 'running'].includes(job.state));
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    assert.fail('Watch worker did not finish the queued scan');
+  }
+  const first = await enqueue('watch-first');
+  const second = await enqueue('watch-second');
+  const container = basename(directory);
+  const watch = workerImage
+    ? spawn('docker', [...dockerOptions, '--name', container, ...imageArgs, '--watch'],
+      { stdio: ['ignore', 'pipe', 'inherit'] })
+    : spawn(process.execPath, [...nativeArgs, '--watch'], { env: {}, stdio: ['ignore', 'pipe', 'inherit'] });
+  const watchClosed = once(watch, 'close');
+  let output = '';
+  watch.stdout.on('data', (data) => { output += data; });
+  const stopWatch = () => workerImage
+    ? run('docker', ['stop', '--time', '12', container], { timeout: 15000 })
+    : watch.kill('SIGTERM');
+  t.after(async () => {
+    if (watch.exitCode === null && watch.signalCode === null) {
+      if (workerImage) await run('docker', ['rm', '-f', container], { timeout: 5000 }).catch(() => {});
+      watch.kill('SIGKILL');
+    }
+    await watchClosed;
+  });
+  const reports = await Promise.all([waitForReport(first), waitForReport(second)]);
+  reports.push(await waitForReport(await enqueue('watch-later')));
+  await stopWatch();
+  assert.deepEqual(await watchClosed, [0, null]);
+  assert.equal(new Set(reports).size, 3);
+  assert.deepEqual(output.trim().split('\n').map((line) => JSON.parse(line)), [
+    { outcome: 'completed' }, { outcome: 'completed' }, { outcome: 'completed' },
+  ]);
 
   assert.equal(service.kill('SIGTERM'), true);
   assert.deepEqual(await closed, [0, null]);

@@ -726,3 +726,26 @@ Hosted CI was skipped while billing remained unverified. The local broker
 supports trusted same-host fixture workers. Continuous scheduling,
 cross-host workers and live URL egress still need implementation and
 validation.
+
+## Continuous isolated fixture processing
+
+The Docker worker can now keep consuming queued fixture jobs with
+`--watch`. Each worker processes one job at a time, polls every half second
+when idle and backs off to at most eight seconds after broker failures.
+SIGINT and SIGTERM stop new claims and let an active claim finish. The
+existing one-shot worker remains available for manual runs.
+
+The component test verifies retry delays, recovery, idle polling and
+shutdown while a report result is in flight. The REST and PostgreSQL
+integration test uses one network-disabled Docker worker to produce three
+distinct reports, including a job submitted after the initial queue drains.
+It checks that the container shuts down cleanly and that each report can
+be retrieved independently.
+
+All 81 tests passed locally with PostgreSQL 17 Alpine. Line coverage was
+96.80% and branch coverage was 90.87%. The report and job restore drill
+passed. The standalone Docker smoke test confirmed scanner isolation and
+found no report differences from the native run. Hosted CI was skipped
+while billing remained unverified. The
+operator chooses the number of same-host workers. Cross-host scheduling,
+live URL egress and production load validation remain pending.
