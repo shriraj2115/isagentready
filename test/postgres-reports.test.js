@@ -37,3 +37,27 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   assert.equal((await download.json()).assessment.score, 100);
   assert.equal((await fetch(reopened.origin + '/reports/00000000-0000-0000-0000-000000000000')).status, 404);
 });
+
+test('reconnects after PostgreSQL closes an idle report connection', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connection = new URL(process.env.ISAGENTREADY_TEST_DATABASE_URL);
+  const application = `iar-reconnect-${process.pid}`;
+  connection.searchParams.set('application_name', application);
+  const store = await postgresReportStore(connection.href);
+  t.after(() => store.close());
+  const admin = new pg.Client({ connectionString: process.env.ISAGENTREADY_TEST_DATABASE_URL });
+  await admin.connect();
+  t.after(() => admin.end());
+
+  const { rows } = await admin.query(
+    "SELECT pg_terminate_backend(pid, 3000) AS terminated FROM pg_stat_activity WHERE application_name = $1 AND state = 'idle'",
+    [application],
+  );
+  assert.deepEqual(rows, [{ terminated: true }]);
+  const reports = await store.list();
+  assert.ok(Array.isArray(reports));
+});

@@ -3,6 +3,11 @@ import pg from 'pg';
 export async function postgresReportStore(connectionString) {
   const pool = new pg.Pool({ connectionString, max: 4, connectionTimeoutMillis: 3000,
     statement_timeout: 5000, idleTimeoutMillis: 5000, allowExitOnIdle: true });
+  // pg removes failed idle clients. Handle the pool event so the service
+  // can reconnect on the next operation instead of terminating.
+  pool.on('error', () => {
+    process.stderr.write('A PostgreSQL report connection closed unexpectedly.\n');
+  });
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS scanner_reports (

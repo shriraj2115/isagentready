@@ -575,3 +575,17 @@ test run passed all 72 tests with 97.42% line and 92.05% branch coverage.
 The architecture document defines the proposed product REST contract,
 durable job workflow and storage and training boundaries. Public REST,
 auth, job broker and live URL scanning remain pending.
+
+## Production alignment review and database recovery
+
+Verified the private repository, controlled scanner/report baseline, five
+AgentBench suites, offline Docker trainer and PostgreSQL integration. The
+dependency audit returned zero known vulnerabilities at review time. The
+build still uses controlled fixtures and offline training. Public live-URL
+scanning, authenticated REST jobs, independently verified scanner isolation,
+real-site model validation and production backup/restore are open.
+
+Fixed unhandled idle PostgreSQL pool errors. The pool can discard a closed
+idle connection and reconnect on the next report operation. A real database
+test terminates an idle connection and verifies that listing still succeeds.
+All 73 tests passed with PostgreSQL, with 97.43% line and 92.06% branch coverage.
