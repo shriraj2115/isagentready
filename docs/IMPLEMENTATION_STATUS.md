@@ -609,3 +609,11 @@ database tests verify concurrent replay, restart recovery, exclusive
 leases, stale completion rejection and retry exhaustion. All 75 tests
 passed with 97.39% line and 92.08% branch coverage. Jobs are limited to
 the configured local fixture. A separated worker broker remains pending.
+
+## PostgreSQL backup restoration
+
+The Docker integration check now dumps the temporary PostgreSQL database,
+restores it into a fresh database, and compares every persisted report and
+scan-job row. The check passed with all 75 tests. This verifies logical
+restoration of synthetic database records. Production backup scheduling,
+off-host retention and recovery timing are still pending.
