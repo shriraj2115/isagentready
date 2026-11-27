@@ -544,3 +544,12 @@ Added an offline evaluator that reproduces a candidate and scores it on a
 separate holdout, rejecting reused development groups or row IDs. All 70
 tests passed locally, including independent evaluation and overlap rejection.
 The tested holdout was synthetic. Authorized real-site holdouts remain pending.
+
+## Refreshed remediation datasets
+
+Added an offline snapshot refresh command that appends reviewed training
+rows, preserves development holdout membership, and records both input
+fingerprints. End-to-end testing confirms a fresh label changes the next
+candidate's learned probability and rejects duplicate labels and holdout
+leakage. All 71 tests passed locally. This is an operator-run workflow and
+was tested with synthetic fixture labels.

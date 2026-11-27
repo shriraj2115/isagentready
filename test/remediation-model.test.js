@@ -146,3 +146,38 @@ test('offline review holds synthetic or weak candidates and rejects contradictor
   assert.equal((await run({ ...artifact, datasetSha256: 'invalid' })).status, 1);
   assert.equal((await run(artifact, { version: 1 })).status, 1);
 });
+
+test('refreshes reviewed training rows and changes the next candidate without moving the holdout', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iar-refresh-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const [development, batch, refreshed, candidate] = ['development', 'batch', 'refreshed', 'candidate']
+    .map((name) => join(directory, name + '.json'));
+  const feature = { ruleId: 'document-title', ruleVersion: 1 };
+  const rows = [0, 1, 2, 3].map((index) => ({
+    ...feature, id: String(index), group: String(index), improved: true,
+    split: index < 3 ? 'train' : 'holdout',
+  }));
+  const write = (path, data) => writeFile(path, JSON.stringify({ version: 1, source: 'synthetic', rows: data }));
+  await write(development, rows);
+  const newRow = { ...rows[0], id: 'fresh', group: 'fresh', improved: false };
+  const run = (...paths) => spawnSync(process.execPath, ['src/refresh-remediation-data.js',
+    ...paths], { encoding: 'utf8' });
+
+  await write(batch, [newRow]);
+  const refresh = run(development, batch, refreshed);
+  assert.equal(refresh.status, 0, refresh.stderr);
+  const snapshot = JSON.parse(await readFile(refreshed, 'utf8'));
+  assert.deepEqual(snapshot.rows.filter(({ split }) => split === 'holdout'), [rows[3]]);
+  assert.match(snapshot.lineage.batchSha256, /^[a-f0-9]{64}$/);
+  const train = spawnSync(process.execPath, ['src/train-remediation.js', refreshed, candidate],
+    { encoding: 'utf8' });
+  assert.equal(train.status, 0, train.stderr);
+  const trained = JSON.parse(await readFile(candidate, 'utf8'));
+  assert.deepEqual(predictRemediation(trained.model, feature), { probability: 4 / 6, support: 4 });
+
+  assert.match(run(refreshed, batch, join(directory, 'duplicate.json')).stderr, /duplicate training row/);
+  await write(batch, [{ ...newRow, group: rows[3].group }]);
+  assert.match(run(development, batch, join(directory, 'overlap.json')).stderr, /groups overlap/);
+  await write(batch, [{ ...newRow, split: 'holdout' }]);
+  assert.match(run(development, batch, join(directory, 'bad-split.json')).stderr, /only training rows/);
+});

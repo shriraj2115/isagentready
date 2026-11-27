@@ -79,3 +79,23 @@ development splits. The command reproduces the candidate, evaluates on the
 separate data using the development-trained baseline, and emits separate
 dataset fingerprints and evaluation metrics. Independence depends on accurate
 group assignment and custody of the holdout. Keep it sealed from development.
+
+### Refresh a reviewed training snapshot
+
+1. Turn separately authorized, verified before-and-after task outcomes into
+   a version 1 training batch. Use stable row IDs and site/template groups,
+   with `split: "train"` on every new row. A scan alone does not supply a
+   verified improvement label.
+2. Run `node src/refresh-remediation-data.js development.json batch.json refreshed.json`.
+   This writes a new snapshot with both input fingerprints, preserves the
+   original holdout, and rejects duplicate row IDs, reused holdout groups,
+   and mismatched provenance. Store the original batch and snapshot
+   privately for reproduction.
+3. Train a new candidate from `refreshed.json`. Reproduce it during review,
+   then evaluate it on an independently held-out snapshot. Compare against
+   the incumbent on the same evaluation data before deciding whether to
+   change recommendations.
+
+This operator-run path updates learned counts from new labels. Automatic
+label collection, scheduled execution, incumbent comparison and production
+promotion remain pending.
