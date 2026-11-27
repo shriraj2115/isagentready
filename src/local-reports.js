@@ -69,13 +69,15 @@ async function loadReport(store, id) {
   return report;
 }
 
-export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory), apiToken }) {
+export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory),
+  apiToken, brokerSnapshot }) {
   if (apiToken !== undefined && (typeof apiToken !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(apiToken))) {
     throw new Error('REST token must have 32 to 128 URL-safe characters');
   }
   const hash = (value) => createHash('sha256').update(value).digest();
   const expected = apiToken === undefined ? null : hash('Bearer ' + apiToken);
   let submissionsInFlight = 0;
+  let readingQueue = false;
   async function submitFixture(key) {
     // Bound requests waiting for fixture I/O or an admission connection.
     if (submissionsInFlight >= 8) return {};
@@ -97,6 +99,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     const send = (status, content, type = 'text/plain') => {
       response.writeHead(status, { 'content-type': type + '; charset=utf-8' }).end(content);
     };
+    const json = (status, value) => send(status, JSON.stringify(value), 'application/json');
     if (request.headers.host !== host) return send(421, 'Use the local scanner address.');
 
     if (expected && request.url.startsWith('/v1/') &&
@@ -105,8 +108,28 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       return send(401, '{"error":"unauthorized"}', 'application/json');
     }
 
+    if (request.url === '/v1/ops/queue') {
+      if (!expected || !store.jobs) return json(404, { error: 'not-found' });
+      if (request.method !== 'GET') {
+        response.setHeader('allow', 'GET');
+        return json(405, { error: 'method-not-allowed' });
+      }
+      if (readingQueue) {
+        response.setHeader('retry-after', '1');
+        return json(503, { error: 'queue-metrics-busy' });
+      }
+      readingQueue = true;
+      try {
+        const queue = await store.jobs.queueSnapshot();
+        return json(200, { queue, broker: brokerSnapshot?.() ?? null });
+      } catch {
+        return json(503, { error: 'queue-metrics-unavailable' });
+      } finally {
+        readingQueue = false;
+      }
+    }
+
     if (store.jobs && (request.url === '/v1/scans' || request.url.startsWith('/v1/scans/'))) {
-      const json = (status, value) => send(status, JSON.stringify(value), 'application/json');
       try {
         let job;
         if (request.url === '/v1/scans' && request.method === 'POST') {

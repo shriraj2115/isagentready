@@ -487,6 +487,42 @@ test('serves report and status reads while worker bookkeeping connections are bl
   assert.equal((await store.read(active.id)).toString('utf8'), report);
 });
 
+test('snapshots only active PostgreSQL jobs with age, capacity and expired leases', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connectionString = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const store = await postgresReportStore(connectionString, { maxPending: 3 });
+  const admin = new pg.Client({ connectionString });
+  const jobs = [];
+  t.after(async () => {
+    await Promise.all(jobs.map(({ id }) => store.jobs.cancel(id)));
+    await Promise.all([store.close(), admin.end()]);
+  });
+  await admin.connect();
+  const submit = async (key) => {
+    const job = await store.jobs.submit(key, '0'.repeat(64));
+    jobs.push(job);
+    return job.id;
+  };
+  const cancelled = await submit('queue-metrics-cancelled');
+  await store.jobs.cancel(cancelled);
+  const running = await submit('queue-metrics-running');
+  assert.equal((await store.jobs.claim()).id, running);
+  const runningSnapshot = { queued: 0, running: 1, expiredLeases: 0, oldestQueuedAgeSeconds: null, capacity: 3 };
+  assert.deepEqual(await store.jobs.queueSnapshot(), runningSnapshot);
+  const older = await submit('queue-metrics-older');
+  await submit('queue-metrics-newer');
+  await admin.query("UPDATE fixture_scan_jobs SET created_at = statement_timestamp() - interval '90 seconds' WHERE id = $1", [older]);
+  await admin.query(`UPDATE fixture_scan_jobs SET created_at = statement_timestamp() - interval '3 hours',
+    lease_until = statement_timestamp() - interval '1 second' WHERE id = $1`, [running]);
+  const { oldestQueuedAgeSeconds, ...snapshot } = await store.jobs.queueSnapshot();
+  assert.deepEqual(snapshot, { queued: 2, running: 1, expiredLeases: 1, capacity: 3 });
+  assert.ok(oldestQueuedAgeSeconds >= 90 && oldestQueuedAgeSeconds < 105);
+});
+
 test('hands a queued scan to a separate worker over the private broker', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
   timeout: 30000,
@@ -498,12 +534,15 @@ test('hands a queued scan to a separate worker over the private broker', {
   const directory = await mkdtemp(join(tmpdir(), 'iar-worker-'));
   const fixture = join(directory, 'fixture.html');
   const socket = join(directory, 'worker.sock');
+  const apiToken = 'fixture-broker-queue-ops-test-token';
+  const headers = { authorization: 'Bearer ' + apiToken };
   t.after(() => rm(directory, { recursive: true, force: true }));
   await copyFile('test/fixtures/regression-baseline.html', fixture);
   const service = spawn(process.execPath, ['src/serve-fixture.js', fixture, directory], {
     env: {
       ISAGENTREADY_DATABASE_URL: process.env.ISAGENTREADY_TEST_DATABASE_URL,
       ISAGENTREADY_BROKER_SOCKET: socket,
+      ISAGENTREADY_API_TOKEN: apiToken,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -516,12 +555,22 @@ test('hands a queued scan to a separate worker over the private broker', {
   const origin = new URL(address.toString().trim()).origin;
   assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   const submit = (key) => fetch(origin + '/v1/scans', {
-    method: 'POST', headers: { 'idempotency-key': key },
+    method: 'POST', headers: { ...headers, 'idempotency-key': key },
   });
+  const get = (path) => fetch(origin + path, { headers });
   const scan = await submit('brokered-scan');
   assert.equal(scan.status, 202);
   const { id } = await scan.json();
   assert.equal((await fetch(origin + '/claim', { method: 'POST' })).status, 404);
+  const metrics = await get('/v1/ops/queue');
+  assert.equal(metrics.status, 200);
+  const { queue, broker } = await metrics.json();
+  assert.equal(queue.queued, 1);
+  assert.equal(queue.running, 0);
+  assert.deepEqual(broker, {
+    claim: { inFlight: 0, limit: 1, rejected: 0 },
+    finish: { inFlight: 0, limit: 2, rejected: 0 },
+  });
   const workerImage = process.env.ISAGENTREADY_TEST_WORKER_IMAGE;
   const dockerOptions = ['run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges', '--memory', '256m', '--cpus', '1', '--pids-limit', '64',
@@ -534,9 +583,9 @@ test('hands a queued scan to a separate worker over the private broker', {
     : run(process.execPath, nativeArgs, { env: {}, timeout: 8000 });
 
   assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'completed' });
-  const status = await (await fetch(origin + '/v1/scans/' + id)).json();
+  const status = await (await get('/v1/scans/' + id)).json();
   assert.equal(status.state, 'completed');
-  const report = await fetch(origin + status.reportUrl);
+  const report = await get(status.reportUrl);
   assert.equal(report.status, 200);
   assert.equal((await report.json()).assessment.score, 100);
   assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'idle' });
@@ -545,7 +594,7 @@ test('hands a queued scan to a separate worker over the private broker', {
   assert.equal(pending.status, 202);
   await writeFile(fixture, '<title>Changed</title>');
   assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'failed' });
-  const failed = await (await fetch(origin + pending.headers.get('location'))).json();
+  const failed = await (await get(pending.headers.get('location'))).json();
   assert.equal(failed.error, 'fixture-changed');
   assert.equal(failed.reportUrl, undefined);
 
@@ -557,11 +606,11 @@ test('hands a queued scan to a separate worker over the private broker', {
   }
   async function waitForReport(location) {
     for (let attempt = 0; attempt < 100; attempt++) {
-      const response = await fetch(origin + location);
+      const response = await get(location);
       assert.equal(response.status, 200);
       const job = await response.json();
       if (job.state === 'completed') {
-        const report = await fetch(origin + job.reportUrl);
+        const report = await get(job.reportUrl);
         assert.equal(report.status, 200);
         assert.equal((await report.json()).assessment.score, 100);
         return job.reportUrl;

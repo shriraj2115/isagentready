@@ -80,6 +80,21 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending }
       );
       return rows[0];
     },
+    async queueSnapshot() {
+      const { rows: [snapshot] } = await pool.query(`
+        SELECT count(*) FILTER (WHERE state = 'queued')::float8 AS queued,
+          count(*) FILTER (WHERE state = 'running')::float8 AS running,
+          count(*) FILTER (WHERE state = 'running' AND lease_until <= statement_timestamp())::float8
+            AS "expiredLeases",
+          floor(extract(epoch FROM (statement_timestamp() - min(created_at) FILTER (WHERE state = 'queued'))))::float8
+            AS "oldestQueuedAgeSeconds"
+        FROM fixture_scan_jobs WHERE state IN ('queued', 'running')
+      `);
+      if (snapshot.oldestQueuedAgeSeconds !== null) {
+        snapshot.oldestQueuedAgeSeconds = Math.max(0, snapshot.oldestQueuedAgeSeconds);
+      }
+      return { ...snapshot, capacity: maxPending };
+    },
     async cancel(id) {
       const { rows } = await pool.query(`
         UPDATE fixture_scan_jobs SET state = 'cancelled', lease_id = NULL, lease_until = NULL

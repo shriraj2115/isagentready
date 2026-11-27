@@ -29,6 +29,7 @@ export async function startFixtureBroker(jobs, socketPath) {
   }
 
   const inFlight = { '/claim': 0, '/finish': 0 };
+  const rejected = { '/claim': 0, '/finish': 0 };
   const server = createServer({
     headersTimeout: 3000, requestTimeout: 5000, connectionsCheckingInterval: 1000,
   }, async (request, response) => {
@@ -44,7 +45,10 @@ export async function startFixtureBroker(jobs, socketPath) {
     if (request.headers['transfer-encoding'] || length > maxBodyBytes ||
         (path === '/claim' && length !== 0)) return send(400, { error: 'invalid-body' });
 
-    if (inFlight[path] >= maxRequests[path]) return send(503, { error: 'broker-busy' });
+    if (inFlight[path] >= maxRequests[path]) {
+      rejected[path] += 1;
+      return send(503, { error: 'broker-busy' });
+    }
     inFlight[path] += 1;
     try {
       if (path === '/claim') {
@@ -79,5 +83,9 @@ export async function startFixtureBroker(jobs, socketPath) {
     await stop();
     throw error;
   }
-  return stop;
+  const activity = (path) => ({ inFlight: inFlight[path], limit: maxRequests[path], rejected: rejected[path] });
+  return {
+    close: stop,
+    snapshot: () => ({ claim: activity('/claim'), finish: activity('/finish') }),
+  };
 }

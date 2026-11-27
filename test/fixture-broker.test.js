@@ -42,10 +42,10 @@ test('broker uses a private socket and rejects invalid results before job comple
     },
   };
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const startAndStop = async (path) => (await startFixtureBroker(jobs, path))();
+  const startAndStop = async (path) => (await startFixtureBroker(jobs, path)).close();
   await assert.rejects(startAndStop(join(shared, 'worker.sock')), /owner-only directory/);
   await assert.rejects(startAndStop('relative.sock'), /absolute/);
-  const stop = await startFixtureBroker(jobs, socket);
+  const { close } = await startFixtureBroker(jobs, socket);
   try {
     assert.equal((await stat(socket)).mode & 0o777, 0o600);
     assert.equal(await call(socket, '/claim', '', 'GET'), 404);
@@ -65,7 +65,7 @@ test('broker uses a private socket and rejects invalid results before job comple
     assert.equal(await call(socket, '/finish', result), 409);
     assert.equal(completions, 2);
   } finally {
-    await stop();
+    await close();
   }
   await assert.rejects(stat(socket), { code: 'ENOENT' });
 });
@@ -77,7 +77,7 @@ test('broker bounds claims and finishes independently and reopens capacity', { t
   const finishesStarted = Promise.withResolvers();
   const release = Promise.withResolvers();
   let finishes = 0;
-  const stop = await startFixtureBroker({
+  const broker = await startFixtureBroker({
     async claim() {
       claimStarted.resolve();
       await release.promise;
@@ -91,7 +91,7 @@ test('broker bounds claims and finishes independently and reopens capacity', { t
   }, socket);
   t.after(async () => {
     release.resolve();
-    await stop();
+    await broker.close();
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -104,9 +104,17 @@ test('broker bounds claims and finishes independently and reopens capacity', { t
   await Promise.race([Promise.all([claimStarted.promise, finishesStarted.promise]), pending]);
   assert.equal(await call(socket, '/claim'), 503);
   assert.equal(await call(socket, '/finish', result), 503);
+  assert.deepEqual(broker.snapshot(), {
+    claim: { inFlight: 1, limit: 1, rejected: 1 },
+    finish: { inFlight: 2, limit: 2, rejected: 1 },
+  });
   assert.equal(finishes, 2);
   release.resolve();
   assert.deepEqual(await pending, [204, 204, 204]);
   assert.equal(await call(socket, '/claim'), 204);
   assert.equal(await call(socket, '/finish', result), 204);
+  assert.deepEqual(broker.snapshot(), {
+    claim: { inFlight: 0, limit: 1, rejected: 1 },
+    finish: { inFlight: 0, limit: 2, rejected: 1 },
+  });
 });

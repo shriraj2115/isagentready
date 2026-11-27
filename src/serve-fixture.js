@@ -37,12 +37,15 @@ try {
     maxPending: maxPending === undefined ? undefined : Number(maxPending),
   }) : undefined;
   if (!store) await mkdir(directory, { recursive: true, mode: 0o700 });
-  server = createLocalReportServer({ fixture, directory, store, apiToken: process.env.ISAGENTREADY_API_TOKEN });
-  if (store) {
-    stopWorker = brokerSocket
-      ? await startFixtureBroker(store.jobs, brokerSocket)
-      : startFixtureJobs(store.jobs, fixture);
+  let broker;
+  if (brokerSocket) {
+    broker = await startFixtureBroker(store.jobs, brokerSocket);
+    stopWorker = broker.close;
+  } else if (store) {
+    stopWorker = startFixtureJobs(store.jobs, fixture);
   }
+  server = createLocalReportServer({ fixture, directory, store,
+    apiToken: process.env.ISAGENTREADY_API_TOKEN, brokerSnapshot: broker?.snapshot });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   for (const signal of ['SIGINT', 'SIGTERM']) {

@@ -768,3 +768,23 @@ isolated Docker worker integration. Line coverage was 96.82% and branch
 coverage was 90.82%. The database restore drill passed. Hosted CI was
 skipped while billing remained unverified. Production load limits and
 shared database capacity remain to be measured.
+
+## Protected queue and broker monitoring
+
+The local PostgreSQL service now offers `GET /v1/ops/queue` to operators
+with a configured REST token. It reports queued and running jobs, expired
+leases, oldest queued age and configured capacity. External worker mode
+also reports current broker activity and cumulative capacity rejections.
+Each instance permits one concurrent metrics query and returns a generic
+503 when a second query arrives or collection fails.
+
+Component tests cover authentication, disabled modes, busy and failed
+reads, and broker counters before and after saturation. Real PostgreSQL
+verified that the aggregate excludes terminal jobs and derives waiting age
+and lease expiry from database time. The isolated Docker integration also
+reads the endpoint through the running service.
+
+All 86 tests and the database restore drill passed locally using
+PostgreSQL 17 Alpine. Line coverage was 96.80% and branch coverage was
+90.99%. Hosted CI was skipped while billing remained unverified. Metrics
+history, alerting and production load validation remain pending.

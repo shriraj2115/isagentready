@@ -36,7 +36,7 @@ test('watch backs off on broker failures and finishes its active scan during shu
     lease_id: '0b000000-0000-0000-0000-000000000000',
     fixture_sha256: fingerprint,
   };
-  stopBroker = await startFixtureBroker({
+  const broker = await startFixtureBroker({
     async claim() {
       const count = claims.push(performance.now());
       if (count <= 2) throw new Error('simulate unavailable database');
@@ -48,6 +48,7 @@ test('watch backs off on broker failures and finishes its active scan during shu
       return true;
     },
   }, socket);
+  stopBroker = broker.close;
 
   worker = spawn(process.execPath, ['src/run-brokered-fixture.js', socket, fixture, '--watch'], {
     env: {}, stdio: ['ignore', 'pipe', 'pipe'],

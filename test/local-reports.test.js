@@ -6,6 +6,62 @@ import { join } from 'node:path';
 import { createLocalReportServer } from '../src/local-reports.js';
 import test from 'node:test';
 
+test('queue operations require a configured token and bound in-flight database reads', {
+  timeout: 8000,
+}, async (t) => {
+  const token = 'fixture-only-queue-token-1234567890';
+  const headers = { authorization: 'Bearer ' + token };
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let reads = 0;
+  const queue = { queued: 0, running: 0, expiredLeases: 0, oldestQueuedAgeSeconds: null, capacity: 100 };
+  const store = { jobs: {
+    async queueSnapshot() {
+      reads += 1;
+      if (reads === 2) throw new Error('private database failure');
+      entered.resolve();
+      await release.promise;
+      return queue;
+    },
+  } };
+  async function start(options) {
+    const server = createLocalReportServer(options);
+    t.after(() => {
+      release.resolve();
+      return new Promise((resolve) => server.close(resolve));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return `http://127.0.0.1:${server.address().port}/v1/ops/queue`;
+  }
+  assert.equal((await fetch(await start({ store }))).status, 404);
+  assert.equal((await fetch(await start({ directory: '/unused', apiToken: token }), { headers })).status, 404);
+  const endpoint = await start({ store, apiToken: token });
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await fetch(endpoint, { headers: { authorization: 'Bearer wrong' } })).status, 401);
+  const write = await fetch(endpoint, { method: 'POST', headers });
+  assert.equal(write.status, 405);
+  assert.equal(write.headers.get('allow'), 'GET');
+  assert.equal(reads, 0);
+
+  const pending = fetch(endpoint, { headers });
+  await Promise.race([entered.promise, pending]);
+  const busy = await fetch(endpoint, { headers });
+  assert.equal(busy.status, 503);
+  assert.equal(busy.headers.get('retry-after'), '1');
+  assert.deepEqual(await busy.json(), { error: 'queue-metrics-busy' });
+  release.resolve();
+  const first = await pending;
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await first.json(), { queue, broker: null });
+  const failed = await fetch(endpoint, { headers });
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { error: 'queue-metrics-unavailable' });
+  assert.equal((await fetch(endpoint, { headers })).status, 200);
+  assert.equal(reads, 3);
+});
+
 test('local service scans, persists and reopens a report across a restart', { timeout: 10000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'iar-local-reports-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

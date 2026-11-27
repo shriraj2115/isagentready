@@ -197,3 +197,25 @@ including those waiting to read the fixture or acquire a connection.
 Excess submissions receive 503 with `Retry-After`. All three pools share
 one database. Plan connection capacity for all service instances and
 measure production traffic limits with load testing.
+
+### Local queue monitoring
+
+In PostgreSQL mode, `GET /v1/ops/queue` requires the configured
+`ISAGENTREADY_API_TOKEN` as `Authorization: Bearer <token>`. The response
+is a non-cacheable aggregate snapshot without job IDs or report contents.
+The route is disabled when a token or durable queue is absent.
+
+| Field | Meaning |
+| --- | --- |
+| `queue.queued` and `queue.running` | Shared database counts by active state. Running includes leases that have expired and still await recovery. |
+| `queue.expiredLeases` | Running jobs with a lease deadline at or before the database snapshot time. |
+| `queue.oldestQueuedAgeSeconds` | Whole seconds since the oldest queued job was submitted, or `null` when no job is queued. |
+| `queue.capacity` | The configured limit for queued and running jobs combined. |
+| `broker.claim` and `broker.finish` | Local in-flight count, limit and cumulative capacity rejections since the broker started. `broker` is `null` in in-process worker mode. |
+
+The service accepts one metrics read at a time. Concurrent requests get
+503 with `Retry-After: 1`. The database supplies the queue snapshot and
+the current process supplies the broker counters. In a multi-instance
+setup, collect broker counters per instance and avoid summing the shared
+queue counts. History, alerting and production traffic validation remain
+separate work.
