@@ -219,3 +219,28 @@ the current process supplies the broker counters. In a multi-instance
 setup, collect broker counters per instance and avoid summing the shared
 queue counts. History, alerting and production traffic validation remain
 separate work.
+
+### Reproducible overload test
+
+Run `bash test/postgres-docker.sh` to exercise the load test alongside the
+other automated checks. To rerun just this scenario, point
+`ISAGENTREADY_TEST_DATABASE_URL` at a disposable local PostgreSQL instance
+with a role that can create a database, then run
+`node --test test/fixture-load.test.js`. The case creates and removes its
+own test database. Both API instances bind to IPv4 loopback and share a
+queue capped at 12. The workload uses the repository's static fixture.
+
+The test pauses its in-process fixture worker, then issues 96 submissions
+and 48 reads across the two API instances. It verifies 12 distinct
+admissions, 84 retryable rejections, successful status and preview reads,
+and an idempotent replay routed to the other instance. It restarts the
+worker, verifies a persisted report for every admitted job, and confirms
+that a new scan can complete after recovery.
+
+The test prints p50, p95 and maximum elapsed milliseconds for accepted
+and rejected submissions, preview reads, status reads and drain time.
+Drain time starts when processing resumes and includes the status-poll
+interval. These measurements describe a finite loopback burst with an
+in-process worker. The separate Docker integration covers the isolated
+worker. Production gateway, multi-host and sustained load measurements
+still require a representative environment.

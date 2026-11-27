@@ -788,3 +788,26 @@ All 86 tests and the database restore drill passed locally using
 PostgreSQL 17 Alpine. Line coverage was 96.80% and branch coverage was
 90.99%. Hosted CI was skipped while billing remained unverified. Metrics
 history, alerting and production load validation remain pending.
+
+## Repeatable local overload test
+
+The PostgreSQL suite now runs a fixed workload against two loopback API
+instances and one in-process fixture worker. With the worker paused and a
+queue cap of 12, 96 submissions produced exactly 12 admissions and 84
+retryable 503 responses. All 24 report preview reads and all 24 scan
+status reads returned 200 during the burst. Replaying an admitted request
+through the other instance returned the same scan. After the worker
+resumed, all 12 accepted jobs produced readable reports, the queue emptied,
+and a new submission completed.
+
+The recorded PostgreSQL 17 Alpine run measured p95 of 280.2 ms for
+admission, 281.4 ms for rejection, 249.6 ms for previews and 245.1 ms for
+status. The backlog finished within 2.48 seconds after processing resumed,
+including status polling. The test provisions and removes its own database
+so concurrent database tests do not share admission locks with the load test.
+
+All 87 tests passed locally, including the isolated Docker worker
+integration and PostgreSQL report and job restore drill. The timing sample
+is for a local, finite burst using the in-process fixture worker. Sustained
+traffic and production gateway performance remain to be measured. Hosted
+CI was skipped while billing remained unverified.
