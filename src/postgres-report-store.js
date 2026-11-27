@@ -1,7 +1,10 @@
 import { postgresScanJobs, scanJobSchema } from './postgres-scan-jobs.js';
 import pg from 'pg';
 
-export async function postgresReportStore(connectionString) {
+export async function postgresReportStore(connectionString, { maxPending = 100 } = {}) {
+  if (!Number.isSafeInteger(maxPending) || maxPending < 1) {
+    throw new Error('Scan queue limit must be a positive integer');
+  }
   const pool = new pg.Pool({ connectionString, max: 4, connectionTimeoutMillis: 3000,
     statement_timeout: 5000, idleTimeoutMillis: 5000, allowExitOnIdle: true });
   // pg removes failed idle clients. Handle the pool event so the service
@@ -25,7 +28,7 @@ export async function postgresReportStore(connectionString) {
     throw error;
   }
   return {
-    jobs: postgresScanJobs(pool),
+    jobs: postgresScanJobs(pool, maxPending),
     async list() {
       const { rows } = await pool.query(
         'SELECT id, saved_at AS saved FROM scanner_reports ORDER BY saved_at DESC, id LIMIT 20',

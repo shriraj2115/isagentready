@@ -109,3 +109,42 @@ The response is 200 with state `cancelled`, including repeated cancellation.
 A completed or failed job returns 409 and a missing ID returns 404.
 Cancellation invalidates the active lease so any in-flight capture cannot
 publish a report. It does not interrupt a capture already in progress.
+
+## Public gateway and capacity boundaries
+
+Use an edge API gateway to route requests and apply admission policies.
+Keep the number of deployed processes small until traffic measurements
+justify separating them. Separate resource budgets and failure domains by
+workload from the start.
+
+| Public operation | Dependency and capacity policy |
+| --- | --- |
+| Submit a website | Validate the target and owner scope, check tenant and site limits, then enqueue. Return a job ID quickly. Apply per-client rate limits and a global queue cap so bursts are rejected predictably. |
+| Check scan status | Read job state only. Use polling backoff and reserve database capacity for reads. A failed worker should leave jobs visible and retries bounded. |
+| Open a free report preview | Read a stored report and project an allowlisted summary and a few findings. No scan or model invocation is needed. Keep private reports behind a scoped access check. |
+| Unlock an existing report | Verify payment evidence on the server and record a report entitlement idempotently. The full report handler checks ownership and entitlement on every read, including export. A browser redirect or client flag never grants access. Unlocking uses the saved report and does not rerun the scan. |
+| Request a specific optional feature | Route the request to that feature's handler or bounded queue. Reuse stored evidence when compatible. Give expensive features separate concurrency, time and retry budgets so they cannot consume baseline scan capacity. |
+| Refresh the model | Use the offline trainer and approved datasets. This work sits outside the live request and scan worker paths. |
+
+The readiness methodology stays the same for free and unlocked views.
+Product and billing events need separate recovery paths. If an optional
+feature or billing is unavailable, the saved preview and baseline job
+status can still be served. Use independent egress, deadlines and request
+budgets for scan workers. Compartmentalize browser, database, billing and
+training credentials. Heavy compute should be scaled based on queue age,
+per-target concurrency and measured service time. Start with bounded
+PostgreSQL jobs and add capacity or split pools when queue wait, read
+latency or database saturation measures justify it. Before general
+availability, test agreed traffic targets, sustained peak, overload, and
+dependency recovery while observing latency, queue age, rejects, errors,
+and per-scan cost. No live traffic capacity is claimed from local tests.
+
+The current local fixture slice caps queued and running jobs together
+(default 100, configurable via `ISAGENTREADY_MAX_PENDING_SCANS`). New
+submissions above capacity return 503 with `Retry-After`; accepted
+idempotency keys remain replayable. Local
+`GET /v1/reports/{id}/preview` returns only the fixed report projection.
+It uses the existing local access boundary. Public gateway deployment,
+tenant-scoped preview access, paid entitlements, payment integration,
+separate feature workers and production load validation remain pending.
+Any payment action requires explicit owner approval.

@@ -31,16 +31,42 @@ export const scanJobSchema = `
     ON fixture_scan_jobs (created_at, id) WHERE state IN ('queued', 'running');
 `;
 
-export function postgresScanJobs(pool) {
+export function postgresScanJobs(pool, maxPending) {
   return {
     async submit(key, fingerprint) {
-      const { rows } = await pool.query(`
-        INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256)
-        VALUES ($1, $2, $3)
-        ON CONFLICT (request_key) DO UPDATE SET request_key = EXCLUDED.request_key
-        RETURNING id, state, fixture_sha256, error_code
-      `, [randomUUID(), key, fingerprint]);
-      return rows[0];
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        // Serialize admission across API instances so a simultaneous burst
+        // cannot get past the shared active-job limit.
+        await client.query('SELECT pg_advisory_xact_lock(441906248)');
+        const existing = await client.query(`
+          SELECT id, state, fixture_sha256, error_code FROM fixture_scan_jobs WHERE request_key = $1
+        `, [key]);
+        let job = existing.rows[0];
+        if (!job) {
+          const { rows: [capacity] } = await client.query(`
+            SELECT EXISTS (
+              SELECT 1 FROM fixture_scan_jobs WHERE state IN ('queued', 'running')
+              OFFSET $1 LIMIT 1
+            ) AS full
+          `, [maxPending - 1]);
+          if (!capacity.full) {
+            const inserted = await client.query(`
+              INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256)
+              VALUES ($1, $2, $3) RETURNING id, state, fixture_sha256, error_code
+            `, [randomUUID(), key, fingerprint]);
+            job = inserted.rows[0];
+          }
+        }
+        await client.query('COMMIT');
+        return job;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
     },
     async list() {
       const { rows } = await pool.query(

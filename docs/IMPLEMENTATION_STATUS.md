@@ -675,3 +675,20 @@ with their status, submission time and status-page link. The query uses a
 history index and sorts newest first. The integration test confirms that
 completed and cancelled jobs appear after reopening the service. All 76
 tests and the restore drill passed locally with PostgreSQL 17 Alpine.
+
+## Queue admission and report previews
+
+The local fixture API and browser form now share a PostgreSQL queue cap.
+Admission is serialized across service instances. Existing idempotency
+keys can be replayed at capacity. New work returns 503 and Retry-After.
+A 16-request test against two service instances verified that exactly
+three jobs were admitted with a limit of three, status remained available,
+and cancelling a job restored capacity.
+
+The local report API now provides an allowlisted preview with summary,
+scoped assessment and up to two example fixes from the stored report.
+The preview has no dependency on scanner execution or model inference.
+All 77 tests and the PostgreSQL restore drill passed locally using
+PostgreSQL 17 Alpine. Hosted CI was skipped while billing was unverified.
+The production architecture records the gateway and feature budgets,
+server-side entitlements and production load validation still pending.

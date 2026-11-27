@@ -296,3 +296,51 @@ test('upgrades the existing scan state constraint and preserves jobs', {
   assert.equal((await store.jobs.status(id)).state, 'queued');
   assert.equal((await store.jobs.cancel(id)).state, 'cancelled');
 });
+
+test('bounds concurrent submissions across service instances while preserving status and replays', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 15000,
+}, async (t) => {
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const stores = await Promise.all([0, 1].map(() =>
+    postgresReportStore(process.env.ISAGENTREADY_TEST_DATABASE_URL, { maxPending: 3 })));
+  const accepted = [];
+  t.after(async () => {
+    await Promise.all(accepted.map(({ id }) => stores[0].jobs.cancel(id)));
+    await Promise.all(stores.map((store) => store.close()));
+  });
+  const origins = await Promise.all(stores.map(async (store) => {
+    const server = createLocalReportServer({ fixture: 'test/fixtures/regression-baseline.html', store });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    return `http://127.0.0.1:${server.address().port}`;
+  }));
+  const submit = (origin, key) => fetch(origin + '/v1/scans', {
+    method: 'POST', headers: { 'idempotency-key': key },
+  });
+  const responses = await Promise.all(Array.from({ length: 16 }, async (_, index) => {
+    const key = 'burst-' + index;
+    const response = await submit(origins[index % 2], key);
+    if (response.status === 202) accepted.push({ key, ...(await response.json()) });
+    return response;
+  }));
+  assert.equal(accepted.length, 3);
+  const busy = responses.filter(({ status }) => status === 503);
+  assert.equal(busy.length, 13);
+  assert.ok(busy.every((response) => response.headers.get('retry-after') === '5'));
+
+  const job = accepted[0];
+  const replay = await submit(origins[1], job.key);
+  assert.equal(replay.status, 202);
+  assert.equal((await replay.json()).id, job.id);
+  assert.equal((await fetch(origins[0] + '/v1/scans/' + job.id)).status, 200);
+  const form = await fetch(origins[1] + '/reports', { method: 'POST', headers: { origin: origins[1] } });
+  assert.equal(form.status, 503);
+  assert.equal(form.headers.get('retry-after'), '5');
+
+  await stores[0].jobs.cancel(job.id);
+  const resumed = await submit(origins[1], 'burst-after-cancel');
+  assert.equal(resumed.status, 202);
+  accepted.push(await resumed.json());
+});

@@ -10,7 +10,10 @@ try {
   }
   const [, , fixture, directory] = process.argv;
   const connection = process.env.ISAGENTREADY_DATABASE_URL;
-  const store = connection ? await postgresReportStore(connection) : undefined;
+  const maxPending = process.env.ISAGENTREADY_MAX_PENDING_SCANS;
+  const store = connection ? await postgresReportStore(connection, {
+    maxPending: maxPending === undefined ? undefined : Number(maxPending),
+  }) : undefined;
   if (!store) await mkdir(directory, { recursive: true, mode: 0o700 });
   const server = createLocalReportServer({ fixture, directory, store, apiToken: process.env.ISAGENTREADY_API_TOKEN });
   if (store) {

@@ -1,3 +1,4 @@
+import { reportPreview } from './report-preview.js';
 import { loadJobFixture } from './fixture-job-worker.js';
 import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js';
 import { comparisonHtml } from './comparison-html.js';
@@ -106,6 +107,10 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
           }
           const { fingerprint } = await loadJobFixture(fixture);
           job = await store.jobs.submit(key, fingerprint);
+          if (!job) {
+            response.setHeader('retry-after', '5');
+            return json(503, { error: 'scan-queue-full' });
+          }
           if (job.fixture_sha256 !== fingerprint) return json(409, { error: 'idempotency-conflict' });
           response.setHeader('location', '/v1/scans/' + job.id);
         } else if (request.method === 'DELETE') {
@@ -130,8 +135,9 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     }
 
     if (request.url.startsWith('/v1/')) {
-      const id = request.url.startsWith('/v1/reports/')
-        ? reportFile.exec(request.url.slice('/v1/reports/'.length) + '.json')?.[1] : undefined;
+      const reportPath = request.url.startsWith('/v1/reports/') ? request.url.slice('/v1/reports/'.length) : '';
+      const preview = reportPath.endsWith('/preview');
+      const id = reportFile.exec((preview ? reportPath.slice(0, -'/preview'.length) : reportPath) + '.json')?.[1];
       if (!id) return send(404, '{"error":"not-found"}', 'application/json');
       if (request.method !== 'GET') {
         response.setHeader('allow', 'GET');
@@ -139,7 +145,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       }
       try {
         const report = await loadReport(store, id);
-        return send(200, JSON.stringify(report), 'application/json');
+        return send(200, JSON.stringify(preview ? reportPreview(report) : report), 'application/json');
       } catch (error) {
         if (error.code === 'ENOENT') return send(404, '{"error":"not-found"}', 'application/json');
         return send(500, '{"error":"report-unavailable"}', 'application/json');
@@ -170,6 +176,10 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
         if (store.jobs) {
           const { fingerprint } = await loadJobFixture(fixture);
           const job = await store.jobs.submit(randomUUID(), fingerprint);
+          if (!job) {
+            response.setHeader('retry-after', '5');
+            return send(503, 'The scan queue is full. Try again shortly.');
+          }
           return response.writeHead(303, { location: '/scans/' + job.id }).end();
         }
         if (scanning) return send(429, 'A fixture scan is already in progress.');

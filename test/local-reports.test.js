@@ -38,7 +38,7 @@ test('local service scans, persists and reopens a report across a restart', { ti
   const location = result.headers.get('location');
   assert.match(location, /^\/reports\/[0-9a-f-]{36}$/);
   assert.deepEqual(await readdir(directory), [location.split('/').at(-1) + '.json', 'page.html']);
-  await writeFile(fixture, '<html lang="en"><main>Updated page</main>');
+  await writeFile(fixture, '<html><main>Updated page</main>');
   const secondResult = await fetch(new URL('/reports', first.url), {
     method: 'POST', headers: { origin: first.url.origin }, redirect: 'manual',
   });
@@ -74,6 +74,17 @@ test('local service scans, persists and reopens a report across a restart', { ti
   assert.ok(history.indexOf(location) < history.indexOf(oldReportIds.at(-1)));
   assert.ok(!history.includes(oldReportIds[0]));
   assert.doesNotMatch(history, /notes\.json|No saved reports yet/);
+  const previewResponse = await fetch(new URL('/v1' + secondLocation + '/preview', restarted.url));
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  assert.deepEqual(Object.keys(preview), [
+    'schemaVersion', 'scope', 'summary', 'assessment', 'examples', 'additionalIssueCount',
+  ]);
+  assert.equal(preview.examples.length, 2);
+  assert.ok(preview.examples.every((item) => Object.keys(item).join(',') === 'id,remediation'));
+  assert.equal(preview.additionalIssueCount, preview.summary.fail - 2);
+  assert.ok(preview.additionalIssueCount > 0);
+  assert.equal(preview.assessment.coveragePercent, 100);
   const report = await fetch(new URL(location, restarted.url));
   assert.equal(report.status, 200);
   assert.equal(report.headers.get('cache-control'), 'no-store');
@@ -98,6 +109,9 @@ test('local service scans, persists and reopens a report across a restart', { ti
   const unavailable = await fetch(new URL('/v1' + location, restarted.url));
   assert.equal(unavailable.status, 500);
   assert.deepEqual(await unavailable.json(), { error: 'report-unavailable' });
+  const corruptPreview = await fetch(new URL('/v1' + location + '/preview', restarted.url));
+  assert.equal(corruptPreview.status, 500);
+
   for (const path of [location, location + '.json', compare]) {
     assert.equal((await fetch(new URL(path, restarted.url))).status, 500);
   }
