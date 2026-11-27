@@ -138,6 +138,9 @@ saved. Omit `--watch` to process one claim and exit with one JSON outcome.
 
 The operator controls the number of workers. The local socket is a
 capability for trusted same-host workers with a fixed regular fixture file.
+Each broker accepts one claim and up to two finish requests in flight.
+Excess requests receive 503. A worker can retry the same finish twice
+after a busy response. Each retry uses the original lease and result.
 Cross-host scheduling, production browser isolation, live URL egress and
 production load validation remain pending.
 
@@ -186,11 +189,11 @@ tenant-scoped preview access, paid entitlements, payment integration,
 separate feature workers and production load validation remain pending.
 Any payment action requires explicit owner approval.
 
-The local PostgreSQL service now gives submission transactions a dedicated
-two-connection pool. Report and status queries, cancellation and worker
-bookkeeping use the separate four-connection pool. A local server admits
-at most eight concurrent submission requests, including those waiting to
-read the fixture or acquire a database connection. Excess submissions
-receive 503 with `Retry-After`. Together with the shared queue cap this
-bounds local admission work. Both pools still share one database, and
-production traffic limits and database capacity require load testing.
+Each local PostgreSQL service can open up to eight connections across
+three pools. Scan submission uses two connections, worker claims and
+completions use two, and report and status access and cancellation use
+four. A local server admits at most eight concurrent submission requests,
+including those waiting to read the fixture or acquire a connection.
+Excess submissions receive 503 with `Retry-After`. All three pools share
+one database. Plan connection capacity for all service instances and
+measure production traffic limits with load testing.

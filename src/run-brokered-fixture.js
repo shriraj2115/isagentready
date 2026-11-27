@@ -33,12 +33,17 @@ async function run(socket, fixture) {
   if (claim.status !== 200) throw new Error('Fixture job claim failed');
   const job = JSON.parse(claim.body);
   const result = await executeFixtureJob(fixture, job);
-  const finish = await brokerRequest(socket, '/finish', {
+  const payload = {
     id: job.id, leaseId: job.lease_id, ...result,
-  });
-  if (finish.status === 409) return 'stale-lease';
-  if (finish.status !== 204) throw new Error('Fixture job completion failed');
-  return result.error ? 'failed' : 'completed';
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await sleep(500);
+    const finish = await brokerRequest(socket, '/finish', payload);
+    if (finish.status === 409) return 'stale-lease';
+    if (finish.status === 204) return result.error ? 'failed' : 'completed';
+    if (finish.status !== 503) break;
+  }
+  throw new Error('Fixture job completion failed');
 }
 
 function printOutcome(outcome) {

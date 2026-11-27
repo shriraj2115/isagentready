@@ -749,3 +749,22 @@ found no report differences from the native run. Hosted CI was skipped
 while billing remained unverified. The
 operator chooses the number of same-host workers. Cross-host scheduling,
 live URL egress and production load validation remain pending.
+
+## Reserve database capacity for worker bookkeeping
+
+Worker claims and completions now use a dedicated two-connection
+PostgreSQL pool. This brings the per-instance maximum to eight connections
+across the worker, submission and report pools. The fixture broker admits
+one claim and two finish requests concurrently. It returns 503 at capacity,
+and the worker can retry a busy finish twice without redoing the scan.
+
+Component tests verified independent broker limits, capacity recovery and
+retries with the original lease and report. A PostgreSQL test blocked both
+worker connections while report preview and scan status still returned 200.
+After the lock cleared, concurrent finish attempts saved one report.
+
+All 84 tests passed locally with PostgreSQL 17 Alpine, including the
+isolated Docker worker integration. Line coverage was 96.82% and branch
+coverage was 90.82%. The database restore drill passed. Hosted CI was
+skipped while billing remained unverified. Production load limits and
+shared database capacity remain to be measured.

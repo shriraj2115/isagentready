@@ -32,8 +32,9 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
     throw error;
   }
   const admissionPool = reportPool(connectionString, 2);
+  const workerPool = reportPool(connectionString, 2);
   return {
-    jobs: postgresScanJobs(pool, admissionPool, maxPending),
+    jobs: postgresScanJobs({ pool, admissionPool, workerPool, maxPending }),
     async list() {
       const { rows } = await pool.query(
         'SELECT id, saved_at AS saved FROM scanner_reports ORDER BY saved_at DESC, id LIMIT 20',
@@ -49,7 +50,7 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
       await pool.query('INSERT INTO scanner_reports (id, report_json) VALUES ($1, $2)', [id, json]);
     },
     async close() {
-      await Promise.all([pool.end(), admissionPool.end()]);
+      await Promise.all([pool.end(), admissionPool.end(), workerPool.end()]);
     },
   };
 }

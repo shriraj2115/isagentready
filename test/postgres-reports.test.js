@@ -417,6 +417,76 @@ test('serves report previews and job status while submission connections are blo
   assert.equal(finished.filter((result) => result.value?.status === 202).length, 8);
 });
 
+test('serves report and status reads while worker bookkeeping connections are blocked', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 15000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const { scanFixture } = await import('../src/controlled-fixture.js');
+  const connectionString = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const store = await postgresReportStore(connectionString);
+  const admin = new pg.Client({ connectionString });
+  const server = createLocalReportServer({ fixture, store });
+  t.after(async () => {
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await Promise.all([store.close(), admin.end()]);
+  });
+
+  const report = JSON.stringify(await scanFixture(fixture));
+  const reportId = '07000000-0000-0000-0000-000000000000';
+  await store.save(reportId, report);
+  const submitted = await store.jobs.submit('worker-stall-active', '0'.repeat(64));
+  const active = await store.jobs.claim();
+  assert.equal(active.id, submitted.id);
+  const queued = await store.jobs.submit('worker-stall-next', '0'.repeat(64));
+  await admin.connect();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  await admin.query('BEGIN');
+  await admin.query('LOCK TABLE fixture_scan_jobs IN SHARE MODE');
+  const operations = Promise.allSettled([
+    store.jobs.claim(),
+    ...Array.from({ length: 3 }, () => store.jobs.finish(active, report, null)),
+  ]);
+  let results;
+  try {
+    const blocked = async () => {
+      const { rows } = await admin.query(`
+        SELECT count(*)::int AS waiting FROM pg_locks
+        WHERE relation = 'fixture_scan_jobs'::regclass AND NOT granted
+      `);
+      return rows[0].waiting;
+    };
+    for (let attempt = 0; attempt < 50 && await blocked() < 2; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(await blocked(), 2);
+    const signal = AbortSignal.timeout(1500);
+    const [preview, status] = await Promise.all([
+      fetch(origin + '/v1/reports/' + reportId + '/preview', { signal }),
+      fetch(origin + '/v1/scans/' + active.id, { signal }),
+    ]);
+    assert.equal(preview.status, 200);
+    assert.equal((await preview.json()).assessment.score, 100);
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).state, 'running');
+    assert.equal(await blocked(), 2);
+  } finally {
+    await admin.query('ROLLBACK');
+    results = await operations;
+    await store.jobs.cancel(queued.id);
+  }
+  assert.ok(results.every(({ status }) => status === 'fulfilled'));
+  assert.equal(results[0].value.id, queued.id);
+  assert.equal(results.filter(({ value }) => value === true).length, 1);
+  assert.equal((await store.jobs.status(active.id)).state, 'completed');
+  assert.equal((await store.read(active.id)).toString('utf8'), report);
+});
+
 test('hands a queued scan to a separate worker over the private broker', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
   timeout: 30000,

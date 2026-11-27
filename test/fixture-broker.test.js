@@ -69,3 +69,44 @@ test('broker uses a private socket and rejects invalid results before job comple
   }
   await assert.rejects(stat(socket), { code: 'ENOENT' });
 });
+
+test('broker bounds claims and finishes independently and reopens capacity', { timeout: 8000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iar-broker-capacity-'));
+  const socket = join(directory, 'worker.sock');
+  const claimStarted = Promise.withResolvers();
+  const finishesStarted = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let finishes = 0;
+  const stop = await startFixtureBroker({
+    async claim() {
+      claimStarted.resolve();
+      await release.promise;
+    },
+    async finish() {
+      finishes += 1;
+      if (finishes === 2) finishesStarted.resolve();
+      await release.promise;
+      return true;
+    },
+  }, socket);
+  t.after(async () => {
+    release.resolve();
+    await stop();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const result = JSON.stringify({
+    id: '0a000000-0000-0000-0000-000000000000',
+    leaseId: '0b000000-0000-0000-0000-000000000000',
+    report: null, error: 'fixture-changed',
+  });
+  const pending = Promise.all([call(socket, '/claim'), call(socket, '/finish', result), call(socket, '/finish', result)]);
+  await Promise.race([Promise.all([claimStarted.promise, finishesStarted.promise]), pending]);
+  assert.equal(await call(socket, '/claim'), 503);
+  assert.equal(await call(socket, '/finish', result), 503);
+  assert.equal(finishes, 2);
+  release.resolve();
+  assert.deepEqual(await pending, [204, 204, 204]);
+  assert.equal(await call(socket, '/claim'), 204);
+  assert.equal(await call(socket, '/finish', result), 204);
+});

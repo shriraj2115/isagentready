@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import { startFixtureBroker } from '../src/fixture-broker.js';
 import { loadJobFixture } from '../src/fixture-job-worker.js';
 
@@ -76,4 +78,47 @@ test('watch backs off on broker failures and finishes its active scan during shu
     'Fixture broker recovered.',
     'Fixture worker draining.',
   ]);
+});
+
+test('worker reuses its lease and result after the broker reports busy', { timeout: 8000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iar-busy-'));
+  const socket = join(directory, 'worker.sock');
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const { fingerprint } = await loadJobFixture(fixture);
+  const job = {
+    id: '0a000000-0000-0000-0000-000000000000',
+    lease_id: '0b000000-0000-0000-0000-000000000000',
+    fixture_sha256: fingerprint,
+  };
+  let claims = 0;
+  const submissions = [];
+  const broker = createServer(async (request, response) => {
+    if (request.url === '/claim') {
+      claims += 1;
+      response.end(JSON.stringify(job));
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    submissions.push(Buffer.concat(chunks).toString('utf8'));
+    response.writeHead(submissions.length < 3 ? 503 : 204).end();
+  });
+  t.after(async () => {
+    await new Promise((resolve) => broker.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  broker.listen(socket);
+  await once(broker, 'listening');
+
+  const { stdout } = await promisify(execFile)(process.execPath, ['src/run-brokered-fixture.js', socket, fixture], {
+    env: {}, timeout: 6000,
+  });
+  assert.deepEqual(JSON.parse(stdout), { outcome: 'completed' });
+  assert.equal(claims, 1);
+  assert.equal(submissions.length, 3);
+  assert.equal(new Set(submissions).size, 1);
+  const result = JSON.parse(submissions[0]);
+  assert.equal(result.id, job.id);
+  assert.equal(result.leaseId, job.lease_id);
+  assert.equal(result.report.assessment.score, 100);
 });

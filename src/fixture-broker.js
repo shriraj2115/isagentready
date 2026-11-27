@@ -8,6 +8,7 @@ import { verifyReportIntegrity } from './report-integrity.js';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const workerErrors = new Set(['fixture-changed', 'fixture-scan-failed']);
 const maxBodyBytes = 256 * 1024;
+const maxRequests = { '/claim': 1, '/finish': 2 };
 
 function validResult(result) {
   if (typeof result?.id !== 'string' || !uuid.test(result.id) ||
@@ -27,6 +28,7 @@ export async function startFixtureBroker(jobs, socketPath) {
     throw new Error('Fixture broker socket requires an owner-only directory');
   }
 
+  const inFlight = { '/claim': 0, '/finish': 0 };
   const server = createServer({
     headersTimeout: 3000, requestTimeout: 5000, connectionsCheckingInterval: 1000,
   }, async (request, response) => {
@@ -34,15 +36,18 @@ export async function startFixtureBroker(jobs, socketPath) {
       response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       response.end(body === undefined ? undefined : JSON.stringify(body));
     };
-    if (request.method !== 'POST' || !['/claim', '/finish'].includes(request.url)) {
+    const path = request.url;
+    if (request.method !== 'POST' || !Object.hasOwn(maxRequests, path)) {
       return send(404, { error: 'not-found' });
     }
     const length = Number(request.headers['content-length'] ?? 0);
     if (request.headers['transfer-encoding'] || length > maxBodyBytes ||
-        (request.url === '/claim' && length !== 0)) return send(400, { error: 'invalid-body' });
+        (path === '/claim' && length !== 0)) return send(400, { error: 'invalid-body' });
 
+    if (inFlight[path] >= maxRequests[path]) return send(503, { error: 'broker-busy' });
+    inFlight[path] += 1;
     try {
-      if (request.url === '/claim') {
+      if (path === '/claim') {
         const job = await jobs.claim();
         return job ? send(200, job) : send(204);
       }
@@ -61,6 +66,8 @@ export async function startFixtureBroker(jobs, socketPath) {
       return finished ? send(204) : send(409, { error: 'stale-lease' });
     } catch {
       return send(500, { error: 'broker-unavailable' });
+    } finally {
+      inFlight[path] -= 1;
     }
   });
   const stop = () => new Promise((resolve) => server.close(resolve));

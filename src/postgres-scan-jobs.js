@@ -31,7 +31,7 @@ export const scanJobSchema = `
     ON fixture_scan_jobs (created_at, id) WHERE state IN ('queued', 'running');
 `;
 
-export function postgresScanJobs(pool, admissionPool, maxPending) {
+export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending }) {
   return {
     async submit(key, fingerprint) {
       const client = await admissionPool.connect();
@@ -89,11 +89,11 @@ export function postgresScanJobs(pool, admissionPool, maxPending) {
       return rows[0] ?? this.status(id);
     },
     async claim() {
-      await pool.query(`
+      await workerPool.query(`
         UPDATE fixture_scan_jobs SET state = 'failed', error_code = 'retry-limit', lease_id = NULL, lease_until = NULL
         WHERE state = 'running' AND attempts >= 3 AND lease_until <= clock_timestamp()
       `);
-      const { rows } = await pool.query(`
+      const { rows } = await workerPool.query(`
         WITH next_job AS (
           SELECT id FROM fixture_scan_jobs
           WHERE state = 'queued' OR (state = 'running' AND attempts < 3 AND lease_until <= clock_timestamp())
@@ -107,7 +107,7 @@ export function postgresScanJobs(pool, admissionPool, maxPending) {
       return rows[0];
     },
     async finish(job, reportJson, errorCode) {
-      const result = await pool.query(`
+      const result = await workerPool.query(`
         WITH finished AS (
           UPDATE fixture_scan_jobs
           SET state = CASE WHEN $3::text IS NULL THEN 'completed' ELSE 'failed' END,
