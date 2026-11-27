@@ -81,3 +81,9 @@ together. A stale lease cannot complete a job. The processor currently
 runs in the same loopback service as the API and uses the shared store.
 A production broker, authenticated tenancy, independent egress, job
 cancellation and live URL input remain pending.
+
+Set `ISAGENTREADY_API_TOKEN` to a randomly generated URL-safe token of 32 to
+128 characters to require `Authorization: Bearer <token>` on local REST
+routes. This is a single-operator control for automation. The browser UI
+keeps its existing loopback trust model. Production use still requires
+authenticated principals and ownership checks for scans and reports.

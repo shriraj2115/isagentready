@@ -2,7 +2,7 @@ import { loadJobFixture } from './fixture-job-worker.js';
 import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js';
 import { comparisonHtml } from './comparison-html.js';
 import { compareReports } from './report-comparison.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { scanFixture } from './controlled-fixture.js';
 import { filesystemReportStore, reportFile } from './filesystem-report-store.js';
@@ -35,7 +35,12 @@ async function loadReport(store, id) {
   return report;
 }
 
-export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory) }) {
+export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory), apiToken }) {
+  if (apiToken !== undefined && (typeof apiToken !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(apiToken))) {
+    throw new Error('REST token must have 32 to 128 URL-safe characters');
+  }
+  const hash = (value) => createHash('sha256').update(value).digest();
+  const expected = apiToken === undefined ? null : hash('Bearer ' + apiToken);
   let scanning = false;
   return createServer(async (request, response) => {
     const host = `127.0.0.1:${request.socket.localPort}`;
@@ -47,6 +52,12 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       response.writeHead(status, { 'content-type': type + '; charset=utf-8' }).end(content);
     };
     if (request.headers.host !== host) return send(421, 'Use the local scanner address.');
+
+    if (expected && request.url.startsWith('/v1/') &&
+        !timingSafeEqual(expected, hash(request.headers.authorization ?? ''))) {
+      response.setHeader('www-authenticate', 'Bearer');
+      return send(401, '{"error":"unauthorized"}', 'application/json');
+    }
 
     if (store.jobs && (request.url === '/v1/scans' || request.url.startsWith('/v1/scans/'))) {
       const json = (status, value) => send(status, JSON.stringify(value), 'application/json');

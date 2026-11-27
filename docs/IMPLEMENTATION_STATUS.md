@@ -617,3 +617,11 @@ restores it into a fresh database, and compares every persisted report and
 scan-job row. The check passed with all 75 tests. This verifies logical
 restoration of synthetic database records. Production backup scheduling,
 off-host retention and recovery timing are still pending.
+
+## Local API authentication
+
+The local service can require a configured bearer token on versioned REST
+routes. The PostgreSQL integration verifies unauthorized, incorrect and
+authorized requests, same-key replays and conflict after fixture changes.
+The token guards the local API and is not tenant authorization. All 75
+tests and the backup restoration drill passed.

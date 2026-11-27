@@ -12,7 +12,7 @@ try {
   const connection = process.env.ISAGENTREADY_DATABASE_URL;
   const store = connection ? await postgresReportStore(connection) : undefined;
   if (!store) await mkdir(directory, { recursive: true, mode: 0o700 });
-  const server = createLocalReportServer({ fixture, directory, store });
+  const server = createLocalReportServer({ fixture, directory, store, apiToken: process.env.ISAGENTREADY_API_TOKEN });
   if (store) {
     const stop = startFixtureJobs(store.jobs, fixture);
     server.on('close', () => { void stop().then(() => store.close()); });

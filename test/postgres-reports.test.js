@@ -1,3 +1,6 @@
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { startFixtureJobs } from '../src/fixture-job-worker.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -61,10 +64,15 @@ test('persists and processes idempotent REST scans after reopening the server', 
   timeout: 12000,
 }, async (t) => {
   const { postgresReportStore } = await import('../src/postgres-report-store.js');
-  const fixture = 'test/fixtures/regression-baseline.html';
+  const apiToken = 'fixture-test-token-do-not-use-12345';
+  const auth = { authorization: 'Bearer ' + apiToken };
+  const directory = await mkdtemp(join(tmpdir(), 'iar-api-scan-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fixture = join(directory, 'fixture.html');
+  await copyFile('test/fixtures/regression-baseline.html', fixture);
   const start = async (processJobs) => {
     const store = await postgresReportStore(process.env.ISAGENTREADY_TEST_DATABASE_URL);
-    const server = createLocalReportServer({ fixture, store });
+    const server = createLocalReportServer({ fixture, store, apiToken });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const stopJobs = processJobs ? startFixtureJobs(store.jobs, fixture) : async () => {};
@@ -79,9 +87,13 @@ test('persists and processes idempotent REST scans after reopening the server', 
 
   const first = await start(false);
   const submit = (headers) => fetch(first.origin + '/v1/scans', { method: 'POST', headers });
-  assert.equal((await submit({})).status, 400);
-  assert.equal((await submit({ origin: 'https://outside.invalid' })).status, 403);
-  const opts = { 'idempotency-key': 'rest-fixture-1' };
+  const denied = await submit({});
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers.get('www-authenticate'), 'Bearer');
+  assert.equal((await submit({ authorization: 'Bearer incorrect' })).status, 401);
+  assert.equal((await submit(auth)).status, 400);
+  assert.equal((await submit({ ...auth, origin: 'https://outside.invalid' })).status, 403);
+  const opts = { ...auth, 'idempotency-key': 'rest-fixture-1' };
   const [a, b] = await Promise.all([submit(opts), submit(opts)]);
   assert.equal(a.status, 202);
   assert.equal(b.status, 202);
@@ -95,17 +107,23 @@ test('persists and processes idempotent REST scans after reopening the server', 
   const second = await start(true);
   let status;
   for (let attempt = 0; attempt < 40; attempt++) {
-    const response = await fetch(second.origin + path);
+    const response = await fetch(second.origin + path, { headers: auth });
     assert.equal(response.status, 200);
     status = await response.json();
     if (status.state === 'completed') break;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.equal(status.state, 'completed');
-  const report = await fetch(second.origin + status.reportUrl);
+  assert.equal((await fetch(second.origin + path)).status, 401);
+  assert.equal((await fetch(second.origin + status.reportUrl)).status, 401);
+  const report = await fetch(second.origin + status.reportUrl, { headers: auth });
   assert.equal(report.status, 200);
   assert.equal((await report.json()).assessment.score, 100);
-  assert.equal((await fetch(second.origin + '/v1/scans/invalid')).status, 404);
+  assert.equal((await fetch(second.origin + '/v1/scans/invalid', { headers: auth })).status, 404);
+  await writeFile(fixture, '<title>Changed fixture</title>');
+  const conflict = await fetch(second.origin + '/v1/scans', { method: 'POST', headers: opts });
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { error: 'idempotency-conflict' });
 });
 
 test('reconnects after PostgreSQL closes an idle report connection', {
