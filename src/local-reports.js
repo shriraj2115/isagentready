@@ -44,10 +44,14 @@ const failureMessages = {
 function renderJob(job) {
   let next = '<p><a href="/scans/' + job.id + '">Refresh status</a></p>';
   if (job.state === 'completed') next = '<p><a href="/reports/' + job.id + '">Open report</a></p>';
+  if (job.state === 'queued' || job.state === 'running') {
+    next += `<form method="post" action="/scans/${job.id}/cancel"><button>Cancel scan</button></form>`;
+  }
   if (job.state === 'cancelled') next = '';
   if (job.state === 'failed') next = `<p>${failureMessages[job.error_code] ?? 'Start a new scan.'}</p>`;
   return reportPage('IsAgentReady scan status', `<h1>Scan status</h1>
-<p>${jobMessages[job.state]}</p>${next}<p><a href="/">Back to scanner</a></p>`);
+<p>${jobMessages[job.state]}</p>${next}<p><a href="/">Back to scanner</a></p>`,
+  { formAction: "'self'" });
 }
 
 async function loadReport(store, id) {
@@ -138,6 +142,15 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     try {
       if (request.method === 'GET' && request.url === '/') {
         return send(200, await renderIndex(await store.list()), 'text/html');
+      }
+      if (store.jobs && request.method === 'POST' && request.url.startsWith('/scans/') &&
+          request.url.endsWith('/cancel')) {
+        if (request.headers.origin !== `http://${host}` ||
+            request.headers['sec-fetch-site'] === 'cross-site') return send(403, 'Request origin denied.');
+        const id = reportFile.exec(request.url.slice('/scans/'.length, -'/cancel'.length) + '.json')?.[1];
+        const job = id ? await store.jobs.cancel(id) : undefined;
+        if (!job) return send(404, 'Scan not found.');
+        return response.writeHead(303, { location: '/scans/' + job.id }).end();
       }
       if (store.jobs && request.method === 'GET' && request.url.startsWith('/scans/')) {
         const id = reportFile.exec(request.url.slice('/scans/'.length) + '.json')?.[1];

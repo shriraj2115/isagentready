@@ -129,6 +129,24 @@ test('persists and processes idempotent REST scans after reopening the server', 
   const cancelledJob = await cancelled.json();
   assert.equal(cancelledJob.state, 'cancelled');
   assert.deepEqual(await (await cancel(auth)).json(), cancelledJob);
+  const ui = await submit({ ...auth, 'idempotency-key': 'cancel-from-status-page' });
+  assert.equal(ui.status, 202);
+  const { id: uiId } = await ui.json();
+  const uiPath = first.origin + '/scans/' + uiId;
+  const cancelForm = await fetch(uiPath);
+  assert.match(await cancelForm.text(), /<button>Cancel scan<\/button>/);
+  assert.equal((await fetch(uiPath + '/cancel', { method: 'POST' })).status, 403);
+  assert.equal((await fetch(first.origin + '/scans/invalid/cancel', {
+    method: 'POST', headers: { origin: first.origin },
+  })).status, 404);
+  const formResponse = await fetch(uiPath + '/cancel', {
+    method: 'POST', headers: { origin: first.origin }, redirect: 'manual',
+  });
+  assert.equal(formResponse.status, 303);
+  assert.equal(formResponse.headers.get('location'), '/scans/' + uiId);
+  const cancelledPage = await (await fetch(uiPath)).text();
+  assert.match(cancelledPage, /The scan was cancelled/);
+  assert.doesNotMatch(cancelledPage, /Cancel scan|Open report/);
   await first.stop();
 
   const second = await start(true);

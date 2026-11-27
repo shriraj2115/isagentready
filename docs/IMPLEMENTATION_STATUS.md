@@ -658,3 +658,12 @@ constraints are upgraded without dropping jobs.
 The configured Docker test image exceeded workspace disk capacity. All 76
 tests and the restore drill passed using a temporary PostgreSQL 17 Alpine
 image override. The repository keeps its original Docker image pin.
+
+## Cancel scans from the local status page
+
+Queued and running fixture scans now offer a same-origin cancellation form.
+It uses the durable cancellation operation and redirects to the resulting
+status, including if the scan finished before the cancellation arrived.
+The integration test verifies form visibility, origin rejection, invalid IDs
+and the cancelled state. All 76 tests and the restore drill passed locally
+using the temporary PostgreSQL 17 Alpine image override.
