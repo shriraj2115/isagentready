@@ -21,23 +21,22 @@ export function startFixtureJobs(jobs, path) {
   async function run() {
     const job = await jobs.claim();
     if (!job) return;
-    let report = null;
-    let error = null;
-    try {
-      const { body, fingerprint } = await loadJobFixture(path);
-      if (fingerprint === job.fixture_sha256) {
-        report = JSON.stringify(addReportIntegrity(await scanFixtureBytes(body)));
-      } else {
-        error = 'fixture-changed';
-      }
-    } catch {
-      error = 'fixture-scan-failed';
-    }
-    await jobs.finish(job, report, error);
+    const { report, error } = await executeFixtureJob(path, job);
+    await jobs.finish(job, report === null ? null : JSON.stringify(report), error);
   }
 
   return async () => {
     clearInterval(timer);
     await current;
   };
+}
+
+export async function executeFixtureJob(path, job) {
+  try {
+    const { body, fingerprint } = await loadJobFixture(path);
+    if (fingerprint !== job.fixture_sha256) return { report: null, error: 'fixture-changed' };
+    return { report: addReportIntegrity(await scanFixtureBytes(body)), error: null };
+  } catch {
+    return { report: null, error: 'fixture-scan-failed' };
+  }
 }

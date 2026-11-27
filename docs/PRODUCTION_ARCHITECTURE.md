@@ -77,9 +77,10 @@ before capture, the job fails instead of evaluating different bytes.
 
 The local processor leases a job for 30 seconds and can reclaim an expired
 lease up to three total claims. Completion and report insertion commit
-together. A stale lease cannot complete a job. The processor currently
-runs in the same loopback service as the API and uses the shared store.
-A production broker, authenticated tenancy, independent egress and live URL input remain pending.
+together. A stale lease cannot complete a job. The default processor runs
+inside the loopback service. The service can also expose a private Unix
+socket for separate same-host fixture workers. Authenticated tenancy,
+cross-host workers and live URL scans remain pending.
 
 Set `ISAGENTREADY_API_TOKEN` to a randomly generated URL-safe token of 32 to
 128 characters to require `Authorization: Bearer <token>` on local REST
@@ -98,11 +99,39 @@ Its build context copies only the scanner's pure-JavaScript dependencies
 from that lockfile install and the fixture scanner source. Use
 `bash test/fixture-scanner-docker.sh` to build, isolate and compare a scan.
 
-The Compose job runs one controlled static fixture with no external
-network interfaces, no database credentials, read-only fixture input and
-a separate output mount. This independently exercises a closed network
-boundary for fixture scans. It is not connected to the API queue and
-does not prove production browser or live-URL egress controls.
+The standalone Compose job runs one controlled static fixture with no
+external network interfaces, no database credentials, read-only fixture
+input and a separate output mount.
+
+For a queued fixture scan on a Linux Docker host, run the PostgreSQL-backed
+loopback service with `ISAGENTREADY_BROKER_SOCKET` set. The broker keeps
+database access in the service and exposes only claim and finish operations
+over a socket with mode 0600 in an owner-only directory. Use the service
+and Docker commands from separate terminals with the same `worker_dir`.
+
+```bash
+worker_dir=$(mktemp -d)
+cp test/fixtures/regression-baseline.html "$worker_dir/fixture.html"
+ISAGENTREADY_BROKER_SOCKET="$worker_dir/worker.sock" \
+  node src/serve-fixture.js "$worker_dir/fixture.html" reports
+```
+
+Submit a fixture scan to the printed loopback address. Build the worker
+image and run it once to consume one queued job.
+
+```bash
+docker build -f Dockerfile.fixture-scanner -t isagentready-fixture-scanner:local .
+docker run --rm --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --memory 256m --cpus 1 --pids-limit 64 \
+  --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$worker_dir,dst=/worker,readonly" \
+  isagentready-fixture-scanner:local \
+  /app/src/run-brokered-fixture.js /worker/worker.sock /worker/fixture.html
+```
+
+The worker prints one outcome and exits. The local socket is a capability
+for trusted fixture workers. Production browser isolation, live URL egress
+and worker scheduling need separate validation.
 
 Cancel a queued or running fixture scan with `DELETE /v1/scans/{id}`.
 The response is 200 with state `cancelled`, including repeated cancellation.

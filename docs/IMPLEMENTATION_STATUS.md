@@ -704,3 +704,25 @@ eight submissions complete after the lock is released.
 
 All 78 tests and the restore drill passed locally using PostgreSQL 17
 Alpine. Hosted CI was skipped while billing remained unverified.
+
+## Separate fixture worker on a private socket
+
+The PostgreSQL-backed fixture service can broker work to a separate
+process over an owner-only Unix socket. The worker leases one queued scan,
+checks the fixture fingerprint and submits a bounded result. The service
+validates the result and uses the existing atomic completion check to
+publish a report only while the lease is active.
+
+The component test checks socket permissions, request validation and
+stale lease rejection. The end-to-end test starts the loopback service,
+submits a scan through REST and completes it in a read-only Docker worker
+with networking disabled and no database credentials. It also checks the
+saved score, an empty queue, a fixture changed after submission and socket
+removal on graceful service shutdown.
+
+All 80 tests passed with PostgreSQL 17 Alpine, with 96.99% line coverage
+and 91.46% branch coverage. The report and job restore drill passed.
+Hosted CI was skipped while billing remained unverified. The local broker
+supports trusted same-host fixture workers. Continuous scheduling,
+cross-host workers and live URL egress still need implementation and
+validation.

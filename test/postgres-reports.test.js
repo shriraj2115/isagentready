@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startFixtureJobs } from '../src/fixture-job-worker.js';
@@ -415,4 +415,71 @@ test('serves report previews and job status while submission connections are blo
     }
   }
   assert.equal(finished.filter((result) => result.value?.status === 202).length, 8);
+});
+
+test('hands a queued scan to a separate worker over the private broker', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 20000,
+}, async (t) => {
+  const { execFile, spawn } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { resolve } = await import('node:path');
+  const run = promisify(execFile);
+  const directory = await mkdtemp(join(tmpdir(), 'iar-worker-'));
+  const fixture = join(directory, 'fixture.html');
+  const socket = join(directory, 'worker.sock');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await copyFile('test/fixtures/regression-baseline.html', fixture);
+  const service = spawn(process.execPath, ['src/serve-fixture.js', fixture, directory], {
+    env: {
+      ISAGENTREADY_DATABASE_URL: process.env.ISAGENTREADY_TEST_DATABASE_URL,
+      ISAGENTREADY_BROKER_SOCKET: socket,
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const closed = once(service, 'close');
+  t.after(async () => {
+    service.kill('SIGKILL');
+    await closed;
+  });
+  const [address] = await once(service.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+  const origin = new URL(address.toString().trim()).origin;
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const submit = (key) => fetch(origin + '/v1/scans', {
+    method: 'POST', headers: { 'idempotency-key': key },
+  });
+  const scan = await submit('brokered-scan');
+  assert.equal(scan.status, 202);
+  const { id } = await scan.json();
+  assert.equal((await fetch(origin + '/claim', { method: 'POST' })).status, 404);
+  const workerImage = process.env.ISAGENTREADY_TEST_WORKER_IMAGE;
+  const runWorker = () => workerImage
+    ? run('docker', ['run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+      '--security-opt', 'no-new-privileges', '--memory', '256m', '--cpus', '1', '--pids-limit', '64',
+      '--user', `${process.getuid()}:${process.getgid()}`, '--mount',
+      `type=bind,src=${directory},dst=/worker,readonly`, workerImage,
+      '/app/src/run-brokered-fixture.js', '/worker/worker.sock', '/worker/fixture.html'],
+      { timeout: 8000 })
+    : run(process.execPath, [resolve('src/run-brokered-fixture.js'), socket, fixture],
+      { env: {}, timeout: 8000 });
+
+  assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'completed' });
+  const status = await (await fetch(origin + '/v1/scans/' + id)).json();
+  assert.equal(status.state, 'completed');
+  const report = await fetch(origin + status.reportUrl);
+  assert.equal(report.status, 200);
+  assert.equal((await report.json()).assessment.score, 100);
+  assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'idle' });
+
+  const pending = await submit('brokered-fixture-changed');
+  assert.equal(pending.status, 202);
+  await writeFile(fixture, '<title>Changed</title>');
+  assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'failed' });
+  const failed = await (await fetch(origin + pending.headers.get('location'))).json();
+  assert.equal(failed.error, 'fixture-changed');
+  assert.equal(failed.reportUrl, undefined);
+
+  assert.equal(service.kill('SIGTERM'), true);
+  assert.deepEqual(await closed, [0, null]);
+  await assert.rejects(stat(socket), { code: 'ENOENT' });
 });
