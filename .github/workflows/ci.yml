@@ -32,3 +32,5 @@ jobs:
           done
       - name: Run controlled AgentBench suites
         run: npm run --silent benchmark
+      - name: Verify offline Docker training
+        run: bash test/trainer-docker.sh

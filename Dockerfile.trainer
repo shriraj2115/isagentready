@@ -1,0 +1,6 @@
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+WORKDIR /app
+COPY --chmod=0444 src/train-remediation.js src/remediation-candidate.js src/remediation-model.js src/report-file.js src/refresh-remediation-data.js src/review-remediation.js src/evaluate-remediation-holdout.js /app/
+USER node
+ENTRYPOINT ["node"]
+CMD ["/app/train-remediation.js", "/input/dataset.json", "/output/candidate.json"]

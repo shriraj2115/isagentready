@@ -1,0 +1,9 @@
+**
+!src/
+!src/train-remediation.js
+!src/remediation-candidate.js
+!src/remediation-model.js
+!src/report-file.js
+!src/refresh-remediation-data.js
+!src/review-remediation.js
+!src/evaluate-remediation-holdout.js

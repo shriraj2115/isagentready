@@ -1,0 +1,26 @@
+services:
+  trainer:
+    image: isagentready-trainer:local
+    build:
+      context: .
+      dockerfile: Dockerfile.trainer
+    user: "${TRAINER_UID:-1000}:${TRAINER_GID:-1000}"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    volumes:
+      - type: bind
+        source: ${TRAINER_INPUT:?Set TRAINER_INPUT to the private input directory}
+        target: /input
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TRAINER_OUTPUT:?Set TRAINER_OUTPUT to the private output directory}
+        target: /output
+        bind:
+          create_host_path: false

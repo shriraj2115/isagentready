@@ -553,3 +553,14 @@ fingerprints. End-to-end testing confirms a fresh label changes the next
 candidate's learned probability and rejects duplicate labels and holdout
 leakage. All 71 tests passed locally. This is an operator-run workflow and
 was tested with synthetic fixture labels.
+
+## Offline Docker training
+
+Packaged the trainer, dataset refresh and review commands in a pinned Node
+image with an allowlisted build context. Compose runs the training job as a
+non-root user by default, with network disabled, read-only input and
+filesystem, and a separate output mount. The Docker smoke test passed
+locally and confirmed identical native/container output, loopback only,
+and rejected writes to the input and application directories. The test
+is included in CI. PostgreSQL integration and production scheduling remain
+pending.

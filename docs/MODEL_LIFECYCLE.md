@@ -99,3 +99,24 @@ group assignment and custody of the holdout. Keep it sealed from development.
 This operator-run path updates learned counts from new labels. Automatic
 label collection, scheduled execution, incumbent comparison and production
 promotion remain pending.
+
+### Run training in Docker
+
+Use Docker Engine and Compose on a trusted host. Prepare separate private
+input and output directories that already exist. Put the reviewed dataset
+in the input directory as `dataset.json`, and run:
+
+```bash
+export TRAINER_INPUT=/absolute/path/to/input
+export TRAINER_OUTPUT=/absolute/path/to/output
+export TRAINER_UID=$(id -u) TRAINER_GID=$(id -g)
+docker compose -f compose.trainer.yml run --build --rm trainer
+```
+
+Run from a non-root operator account. The job writes
+`candidate.json` to the output directory and refuses an existing destination.
+The container has no external network interface or database credentials.
+Its root filesystem and input mount are read-only. The image contains only
+the offline trainer and review commands. Keep the directories and their
+backups private. `bash test/trainer-docker.sh` verifies the actual container
+run against the native trainer and checks the isolation configuration.
