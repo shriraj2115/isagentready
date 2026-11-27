@@ -9,7 +9,7 @@ import { filesystemReportStore, reportFile } from './filesystem-report-store.js'
 import { reportPage } from './report-html.js';
 import { renderReport } from './render-report.js';
 
-async function renderIndex(recent) {
+function renderIndex(recent, jobs) {
   const items = recent.map(({ id, saved }) => {
     const timestamp = new Date(saved).toISOString();
     return `<li><a href="/reports/${id}">Report ${id.slice(0, 8)}</a> <time datetime="${timestamp}">${timestamp}</time></li>`;
@@ -21,10 +21,17 @@ async function renderIndex(recent) {
 <label>Before <select name="before" required><option value="">Select report</option>${options}</select></label>
 <label>After <select name="after" required><option value="">Select report</option>${options}</select></label>
 <button>Compare reports</button></form>` : '';
+  const jobItems = jobs?.map(({ id, state, created_at }) => {
+    const timestamp = created_at.toISOString();
+    return `<li><a href="/scans/${id}">Scan ${id.slice(0, 8)}</a> · ${state} ·
+<time datetime="${timestamp}">${timestamp}</time></li>`;
+  });
+  const jobHistory = jobItems ? `<section aria-labelledby="jobs"><h2 id="jobs">Recent scans</h2>
+${jobItems.length ? `<ul>${jobItems.join('')}</ul>` : '<p>No scans yet.</p>'}</section>` : '';
   return reportPage('IsAgentReady local scanner', `<h1>IsAgentReady local scanner</h1>
 <p>Scan the HTML fixture configured by the operator.</p>
 <form method="post" action="/reports"><button>Scan fixture</button></form>
-<section aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section>`,
+${jobHistory}<section aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section>`,
   { formAction: "'self'" });
 }
 
@@ -141,7 +148,8 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
 
     try {
       if (request.method === 'GET' && request.url === '/') {
-        return send(200, await renderIndex(await store.list()), 'text/html');
+        const [reports, jobs] = await Promise.all([store.list(), store.jobs?.list()]);
+        return send(200, renderIndex(reports, jobs), 'text/html');
       }
       if (store.jobs && request.method === 'POST' && request.url.startsWith('/scans/') &&
           request.url.endsWith('/cancel')) {

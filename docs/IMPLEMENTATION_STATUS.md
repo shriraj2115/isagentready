@@ -667,3 +667,11 @@ status, including if the scan finished before the cancellation arrived.
 The integration test verifies form visibility, origin rejection, invalid IDs
 and the cancelled state. All 76 tests and the restore drill passed locally
 using the temporary PostgreSQL 17 Alpine image override.
+
+## Recent fixture scan history
+
+In PostgreSQL mode, the home page now lists the 20 most recent scan jobs
+with their status, submission time and status-page link. The query uses a
+history index and sorts newest first. The integration test confirms that
+completed and cancelled jobs appear after reopening the service. All 76
+tests and the restore drill passed locally with PostgreSQL 17 Alpine.

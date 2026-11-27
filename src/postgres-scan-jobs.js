@@ -26,6 +26,7 @@ export const scanJobSchema = `
     END IF;
   END
   $migration$;
+  CREATE INDEX IF NOT EXISTS fixture_scan_jobs_history_idx ON fixture_scan_jobs (created_at DESC, id);
   CREATE INDEX IF NOT EXISTS fixture_scan_jobs_ready_idx
     ON fixture_scan_jobs (created_at, id) WHERE state IN ('queued', 'running');
 `;
@@ -40,6 +41,12 @@ export function postgresScanJobs(pool) {
         RETURNING id, state, fixture_sha256, error_code
       `, [randomUUID(), key, fingerprint]);
       return rows[0];
+    },
+    async list() {
+      const { rows } = await pool.query(
+        'SELECT id, state, created_at FROM fixture_scan_jobs ORDER BY created_at DESC, id LIMIT 20',
+      );
+      return rows;
     },
     async status(id) {
       const { rows } = await pool.query(

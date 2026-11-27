@@ -162,6 +162,13 @@ test('persists and processes idempotent REST scans after reopening the server', 
   assert.equal((await fetch(second.origin + path, { method: 'DELETE', headers: auth })).status, 409);
   const cancelledStatus = await fetch(second.origin + cancelPath, { headers: auth });
   assert.deepEqual(await cancelledStatus.json(), cancelledJob);
+  const history = await (await fetch(second.origin)).text();
+  assert.match(history, /Recent scans/);
+  assert.ok(history.includes(`href="/scans/${cancelledJob.id}"`));
+  assert.match(history, /· cancelled ·/);
+  assert.ok(history.includes(`href="/scans/${job.id}"`));
+  assert.match(history, /· completed ·/);
+
   assert.equal((await fetch(second.origin + '/v1/reports/' + cancelledJob.id, { headers: auth })).status, 404);
 
   assert.equal((await fetch(second.origin + path)).status, 401);
