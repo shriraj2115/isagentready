@@ -51,3 +51,18 @@ threshold is for development. Production thresholds require calibration.
 The repository tests exercise offline training and shadow inference on
 synthetic data. Scheduled retraining, production model registry, real-site
 evaluation, drift monitoring and promotion are pending.
+
+### Offline candidate review
+
+Run `node src/review-remediation.js candidate.json policy.json` using a
+policy chosen before evaluation. Policy version 1 specifies `minHoldout`
+as a positive row count, `minCoverage` as a fraction from zero to one,
+and `minBrierGain` as a positive absolute reduction in whole-holdout Brier
+loss relative to the training-only baseline. The command holds synthetic
+candidates and reports every unmet threshold. Exit codes are 0 for meeting
+the offline thresholds, 2 for a hold, and 1 for invalid input.
+
+The check evaluates declared provenance and recorded metrics. It does not
+independently authenticate the dataset, rerun evaluation, compare an
+incumbent, or promote models. Reviewers still verify provenance and the
+sealed holdout before considering the candidate for rollout.

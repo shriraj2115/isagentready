@@ -520,3 +520,11 @@ duplicate, unsupported-version or unevaluated evidence. The HTML viewer
 shows those reasons under the withheld score. The two complete-report
 baselines still match exactly. All 69 tests passed locally, including the
 mixed-evidence diagnostic and a saved-report rendering test.
+
+## Offline remediation candidate review
+
+Added a policy-driven review command for authorized-data provenance,
+holdout size, prediction coverage and whole-holdout Brier gain. Invalid
+or contradictory artifacts fail separately from candidates held under the
+policy. The workflow leaves candidate artifacts and deployment state
+unchanged. All 70 tests and the coverage gate passed locally.

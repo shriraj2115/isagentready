@@ -75,3 +75,31 @@ test('benchmarks fallback over all held-out rows without fitting the baseline to
   assert.equal(abstained.candidateWithFallbackBrier, abstained.allBaselineBrier);
   assert.equal(evaluateRemediation(model, [], training).allBaselineBrier, null);
 });
+
+test('offline review holds synthetic or weak candidates and rejects contradictory metrics', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iar-model-review-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const input = join(directory, 'candidate.json');
+  const policy = join(directory, 'policy.json');
+  const artifact = {
+    schemaVersion: 1, status: 'candidate', datasetSource: 'authorized-labeled', datasetSha256: '0'.repeat(64),
+    evaluation: { version: 2, total: 20, predicted: 18, abstained: 2,
+      allBaselineBrier: 0.25, candidateWithFallbackBrier: 0.125 },
+  };
+  const run = async (candidate, thresholds = { version: 1, minHoldout: 20, minCoverage: 0.9, minBrierGain: 0.125 }) => {
+    await writeFile(input, JSON.stringify(candidate));
+    await writeFile(policy, JSON.stringify(thresholds));
+    return spawnSync(process.execPath, ['src/review-remediation.js', input, policy], { encoding: 'utf8' });
+  };
+  const pass = await run(artifact);
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.equal(JSON.parse(pass.stdout).decision, 'meets-offline-thresholds');
+  const held = await run({ ...artifact, datasetSource: 'synthetic',
+    evaluation: { ...artifact.evaluation, total: 10, predicted: 0, abstained: 10, candidateWithFallbackBrier: 0.25 } });
+  assert.equal(held.status, 2);
+  assert.deepEqual(JSON.parse(held.stdout).reasons,
+    ['synthetic-data', 'holdout-too-small', 'insufficient-coverage', 'insufficient-baseline-gain']);
+  assert.equal((await run({ ...artifact, evaluation: { ...artifact.evaluation, abstained: 0 } })).status, 1);
+  assert.equal((await run({ ...artifact, datasetSha256: 'invalid' })).status, 1);
+  assert.equal((await run(artifact, { version: 1 })).status, 1);
+});
