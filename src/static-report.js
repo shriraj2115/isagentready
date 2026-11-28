@@ -4,7 +4,7 @@ import { inspectDocument } from './static-evidence.js';
 
 export function buildStaticReport(body, { source, controlledFixture = false } = {}) {
   const html = new TextDecoder('utf-8', { fatal: true }).decode(body);
-  const { findings, discovery } = inspectDocument(html);
+  const { findings, discovery, supplementalChecks } = inspectDocument(html);
   return {
     schemaVersion: 1,
     scope: source ? 'single-http-document' : 'offline-static-html',
@@ -13,6 +13,7 @@ export function buildStaticReport(body, { source, controlledFixture = false } = 
     summary: summarizeFindings(findings),
     assessment: assessStaticFindings(findings),
     discovery,
+    supplementalChecks,
     findings,
   };
 }

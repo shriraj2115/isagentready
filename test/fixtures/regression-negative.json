@@ -15,6 +15,23 @@
     "coveragePercent": 100,
     "score": 0
   },
+  "discovery": {
+    "version": 1,
+    "feeds": 0,
+    "json": 0,
+    "markdown": 0,
+    "languages": 0
+  },
+  "supplementalChecks": [
+    {
+      "id": "viewport-meta",
+      "version": 1,
+      "title": "Viewport declaration",
+      "locator": "head > meta[name=\"viewport\"]",
+      "observation": "missing or empty",
+      "guidance": "Presence only. Check for one nonempty viewport declaration and verify the rendered layout separately."
+    }
+  ],
   "findings": [
     {
       "id": "document-language",

@@ -1,3 +1,7 @@
+export const supplementalRuleVersions = Object.freeze({
+  'viewport-meta': 1,
+});
+
 const ruleVersions = new Map([
   ['document-language', 1], ['document-title', 1], ['meta-description', 1],
   ['canonical-declaration', 1], ['json-ld-syntax', 1], ['main-landmark', 1],

@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { buildStaticReport } from '../src/static-report.js';
+
+function verifyRule(id, positive, negative) {
+  for (const [fixture, expected] of [['baseline', positive], ['negative', negative]]) {
+    const html = readFileSync(new URL('./fixtures/regression-' + fixture + '.html', import.meta.url));
+    const check = buildStaticReport(html).supplementalChecks.find(row => row.id === id);
+    assert.equal(check.version, 1);
+    assert.equal(check.observation, expected);
+  }
+}
+
+test('viewport-meta fixture observations', () => {
+  verifyRule('viewport-meta', 'declared', 'missing or empty');
+});

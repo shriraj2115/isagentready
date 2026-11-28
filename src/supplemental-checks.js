@@ -1,0 +1,18 @@
+import { supplementalRuleVersions } from './static-assessment.js';
+
+const attr = (node, key) => node.attrs?.find(attribute => attribute.name === key)?.value;
+
+export function inspectSupplemental(head, body) {
+  const meta = head.childNodes.filter(node => node.tagName === 'meta');
+  const values = (attribute, key) => meta.filter(node => attr(node, attribute)?.toLowerCase() === key)
+    .map(node => attr(node, 'content')?.trim() ?? '');
+  const checks = [];
+  function record(id, title, locator, observation, guidance) {
+    checks.push({ id, version: supplementalRuleVersions[id], title, locator, observation, guidance });
+  }
+  const viewport = values('name', 'viewport');
+  record('viewport-meta', 'Viewport declaration', 'head > meta[name="viewport"]',
+    viewport.length > 1 ? 'multiple declarations' : viewport[0] ? 'declared' : 'missing or empty',
+    'Presence only. Check for one nonempty viewport declaration and verify the rendered layout separately.');
+  return checks;
+}

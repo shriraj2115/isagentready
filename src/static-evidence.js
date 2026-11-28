@@ -1,4 +1,5 @@
 import { verificationStep } from './finding-guidance.js';
+import { inspectSupplemental } from './supplemental-checks.js';
 import { parse } from 'parse5';
 
 export const MAX_DOCUMENT_BYTES = 256 * 1024;
@@ -128,7 +129,7 @@ export function inspectDocument(html) {
     finding('main-landmark', 'body main, body [role="main"]', mainObservation(body),
       'Identify one primary content region with a main element or an explicit main role.'),
   ];
-  return { findings, discovery };
+  return { findings, discovery, supplementalChecks: inspectSupplemental(head, body) };
 }
 
 export function inspectHtml(html) {

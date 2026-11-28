@@ -127,6 +127,9 @@ ${orderDemo ? `<section class="panel journey-proof"><p class="proof-label">Separ
 ${assessmentSection}
 ${pricingJourneyPanel(report.pricingJourney)}
 ${discoveryPanel(report.discovery)}
+${report.supplementalChecks?.length ? `<section class="panel"><h2>Additional static observations</h2><p>These checks sit outside the provisional foundation score.</p>
+${report.supplementalChecks.map(check => `<details class="journey-row"><summary>${escapeHtml(check.title)} · ${escapeHtml(check.observation)}</summary>
+<p>${escapeHtml(check.guidance)}</p><p>Evidence location <code>${escapeHtml(check.locator)}</code></p></details>`).join('')}</section>` : ''}
 ${sampleComparisonUrl ? `<section class="panel" aria-labelledby="sample-rescan">
 <h2 id="sample-rescan">See what the rescan verified</h2>
 <p>This sample uses two versions of a controlled page.</p>

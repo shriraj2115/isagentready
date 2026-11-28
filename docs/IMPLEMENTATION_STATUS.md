@@ -1258,3 +1258,6 @@ Updated contributor guidance and the current status summary following the owner'
 
 ### PostgreSQL coverage gate after repository hygiene
 On Node 24, bash test/postgres-docker.sh passed all 105 tests with zero skips. Aggregate coverage reached 97.66% lines, 92.51% branches and 96.92% functions. The report, scan-job and entitlement restore comparison passed.
+
+### viewport-meta static observation
+Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 90 with 16 skips.
