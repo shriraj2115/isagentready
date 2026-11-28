@@ -14,5 +14,9 @@ export function inspectSupplemental(head, body) {
   record('viewport-meta', 'Viewport declaration', 'head > meta[name="viewport"]',
     viewport.length > 1 ? 'multiple declarations' : viewport[0] ? 'declared' : 'missing or empty',
     'Presence only. Check for one nonempty viewport declaration and verify the rendered layout separately.');
+  const missing = ['og:title', 'og:type', 'og:image', 'og:url'].filter(key => !values('property', key).some(Boolean));
+  record('open-graph-basics', 'Open Graph basics', 'head > meta[property]',
+    missing.length ? 'missing or empty: ' + missing.join(', ') : 'all four declared',
+    'Presence only. Supply the intended title, type, image and URL when sharing previews are required.');
   return checks;
 }

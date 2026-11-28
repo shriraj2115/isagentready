@@ -15,3 +15,7 @@ function verifyRule(id, positive, negative) {
 test('viewport-meta fixture observations', () => {
   verifyRule('viewport-meta', 'declared', 'missing or empty');
 });
+
+test('open-graph-basics fixture observations', () => {
+  verifyRule('open-graph-basics', 'all four declared', 'missing or empty: og:title, og:type, og:image, og:url');
+});

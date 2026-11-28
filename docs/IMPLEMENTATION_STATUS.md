@@ -1261,3 +1261,6 @@ On Node 24, bash test/postgres-docker.sh passed all 105 tests with zero skips. A
 
 ### viewport-meta static observation
 Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 90 with 16 skips.
+
+### open-graph-basics static observation
+Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 91 with 16 skips.

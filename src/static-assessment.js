@@ -1,4 +1,5 @@
 export const supplementalRuleVersions = Object.freeze({
+  'open-graph-basics': 1,
   'viewport-meta': 1,
 });
 

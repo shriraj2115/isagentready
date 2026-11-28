@@ -30,6 +30,14 @@
       "locator": "head > meta[name=\"viewport\"]",
       "observation": "declared",
       "guidance": "Presence only. Check for one nonempty viewport declaration and verify the rendered layout separately."
+    },
+    {
+      "id": "open-graph-basics",
+      "version": 1,
+      "title": "Open Graph basics",
+      "locator": "head > meta[property]",
+      "observation": "all four declared",
+      "guidance": "Presence only. Supply the intended title, type, image and URL when sharing previews are required."
     }
   ],
   "findings": [
