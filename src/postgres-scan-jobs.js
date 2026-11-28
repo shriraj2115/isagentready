@@ -45,16 +45,17 @@ export const scanJobSchema = `
     ON fixture_scan_jobs (workspace_id, created_at DESC, id);
   CREATE INDEX IF NOT EXISTS fixture_scan_jobs_ready_idx
     ON fixture_scan_jobs (created_at, id) WHERE state IN ('queued', 'running');
+  CREATE INDEX IF NOT EXISTS fixture_scan_jobs_workspace_active_idx
+    ON fixture_scan_jobs (workspace_id) WHERE state IN ('queued', 'running');
 `;
 
-export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending }) {
+export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace }) {
   return {
     async submit(key, fingerprint, workspace = '') {
       const client = await admissionPool.connect();
       try {
         await client.query('BEGIN');
-        // Serialize admission across API instances so a simultaneous burst
-        // cannot get past the shared active-job limit.
+        // Both limits share one admission transaction across API instances.
         await client.query('SELECT pg_advisory_xact_lock(441906248)');
         const existing = await client.query(`
           SELECT id, state, fixture_sha256, error_code FROM fixture_scan_jobs
@@ -66,8 +67,16 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending }
             SELECT EXISTS (
               SELECT 1 FROM fixture_scan_jobs WHERE state IN ('queued', 'running')
               OFFSET $1 LIMIT 1
-            ) AS full
-          `, [maxPending - 1]);
+            ) AS full,
+            CASE WHEN $2 = '' THEN false ELSE EXISTS (
+              SELECT 1 FROM fixture_scan_jobs
+              WHERE workspace_id = $2 AND state IN ('queued', 'running')
+              OFFSET $3 LIMIT 1
+            ) END AS workspace_full
+          `, [maxPending - 1, workspace, maxPendingPerWorkspace - 1]);
+          if (capacity.workspace_full) {
+            throw Object.assign(new Error('Workspace scan queue is full'), { code: 'WORKSPACE_QUEUE_FULL' });
+          }
           if (!capacity.full) {
             const inserted = await client.query(`
               INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256, workspace_id)

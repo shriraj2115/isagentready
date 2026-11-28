@@ -230,7 +230,7 @@ format as the existing operator token. Keep all credentials out of Git.
 In workspace mode, a workspace token authenticates scan submission, scan
 status, cancellation, report previews and full report reads. The workspace
 comes from the authenticated token. Idempotency keys are unique within a
-workspace and the global queue capacity still applies across workspaces.
+workspace and admission enforces both workspace and global queue capacity.
 Scans and reports owned by other workspaces return 404. The worker preserves
 ownership when it saves a report. Full report access requires both ownership
 and a stored grant. The optional operator token remains separate and can
@@ -241,8 +241,20 @@ including downloads and comparisons, remain available in default mode for
 unscoped records. Schema upgrades keep existing records in that original
 scope. Update every service instance against a shared database before
 enabling workspaces. Pre-upgrade binaries do not filter reads by workspace.
-This mode exercises tenant boundaries with operator-managed tokens. It does
-not provide customer sign-in, token rotation workflows or per-workspace quotas.
+This mode exercises tenant boundaries with operator-managed tokens. Customer
+sign-in and managed token rotation remain production work.
+
+Each workspace can have up to 10 queued or running scans by default. Set
+`ISAGENTREADY_MAX_PENDING_PER_WORKSPACE` to a positive integer to tune the
+limit. Use the same workload limits on all API instances sharing a database.
+The global cap also applies, so setting a workspace cap below it leaves room
+for other workspaces when one reaches its limit. A new submission at its
+workspace cap returns `429 workspace-queue-full` with `Retry-After: 5`.
+The global admission cap still returns `503 scan-queue-full`. If both limits
+apply, the workspace response takes precedence. An accepted idempotency key
+can be replayed at either queue limit. Terminal jobs free queue capacity.
+This limit covers active jobs. Request rates and plan-based usage limits
+require separate enforcement.
 
 ### Local queue monitoring
 

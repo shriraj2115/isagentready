@@ -205,7 +205,11 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
           ...(job.state === 'completed' && { reportUrl: '/v1/reports/' + job.id }),
           ...(job.error_code && { error: job.error_code }),
         });
-      } catch {
+      } catch (error) {
+        if (error.code === 'WORKSPACE_QUEUE_FULL') {
+          response.setHeader('retry-after', '5');
+          return json(429, { error: 'workspace-queue-full' });
+        }
         return json(500, { error: 'scan-unavailable' });
       }
     }
