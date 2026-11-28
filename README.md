@@ -113,3 +113,7 @@ Run `node src/inspect-pricing-journey.js benchmark/pricing-journey.json journey.
 
 ### Inspect a real journey’s external dependencies
 Export a HAR from a browser recording of one authorized staging journey in a clean tab. Run `node src/inspect-external-requests.js https://store.example journey.har dependencies.html`. The local tool accepts up to 16 MiB and reports other HTTP origins, request counts, redirects, HTTP errors, missing statuses and maximum recorded request times. The HTML export omits paths, query strings, credentials, headers and bodies. Keep the original HAR private. Captures can include unrelated background traffic. Record separate journeys to narrow attribution.
+
+## License status
+
+IsAgentReady is currently unlicensed. The owner has reserved the decision to grant a project license for a later release. Third-party dependencies retain their own licenses.

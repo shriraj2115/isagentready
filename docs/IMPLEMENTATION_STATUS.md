@@ -1240,3 +1240,6 @@ On 2026-11-28 the working tree was clean and the fast-forward pull was up to dat
 ### Vulnerability reporting
 
 Added root SECURITY.md with private reporting guidance and a fallback contact request. Checked that its local threat-model link points to a nonempty tracked document. Git diff whitespace validation passed.
+
+### License decision
+The owner selected the unlicensed option. Verified both root npm metadata entries declare UNLICENSED. Third-party package license entries are preserved.
