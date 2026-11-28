@@ -1232,3 +1232,7 @@ The sample report includes a separate offline Chromium demo order replay. Run py
 
 ### External dependency evidence from browser recordings
 A local CLI reads a supplied HAR and exports an origin-level HTML summary. Browser smoke test recorded a simulated provider returning 503 and verified the exported error count. Default suite passed 89 tests with 16 environment-dependent skips. Customer recordings, journey-step correlation, backend outcome verification and integration into workspace reports remain pending.
+
+## Node runtime and baseline
+
+On 2026-11-28 the working tree was clean and the fast-forward pull was up to date. Node v24.22.3 ran the baseline. The initial install failed creating the default npm cache. With a writable workspace cache, npm ci --ignore-scripts installed 18 packages. npm test reported 105 tests, 89 passed, 16 skipped and zero failed. All five benchmark suites passed with zero mismatches. npm audit --audit-level=high reported zero vulnerabilities. After adding the engine constraint and .nvmrc, the clean install and test run again passed with the same counts.
