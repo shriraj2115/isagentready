@@ -1150,3 +1150,24 @@ ownership and full report grants to the baseline and rescan. The
 integration test exercises missing credentials, cross-workspace access,
 locked reports and successful verification with both grants. All 98
 tests, coverage gates and PostgreSQL backup and restore passed.
+
+## Workspace scan queue limits
+
+Each workspace now has a configurable active-job cap, defaulting to ten
+queued or running fixture scans. The shared PostgreSQL admission transaction
+enforces both queue limits across API instances. Workspace saturation
+returns 429 and shared admission saturation returns 503. Both responses
+include a retry hint. Accepted idempotency keys remain replayable at either
+queue limit, and terminal jobs free slots.
+
+The two-instance test admitted exactly two of eight concurrent requests
+from one workspace with a workspace cap of two and global cap of three.
+A second workspace used the remaining slot. Tests verified retries at
+capacity, running jobs counting toward the cap, and admission resuming
+after failure or cancellation.
+
+All 92 tests passed locally with PostgreSQL 17 Alpine, including the
+isolated Docker worker and database restore drill. Coverage was 96.94% of
+lines and 91.36% of branches. Hosted CI was skipped while billing remained
+unverified. Request-rate controls and plan-based usage budgets remain
+pending.

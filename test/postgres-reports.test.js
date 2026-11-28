@@ -479,6 +479,7 @@ test('workspace credentials isolate idempotency, scan writes and report access',
       ISAGENTREADY_BROKER_SOCKET: socket,
       ISAGENTREADY_API_TOKEN: operator,
       ISAGENTREADY_WORKSPACE_TOKENS: JSON.stringify({ alpha, beta }),
+      ISAGENTREADY_MAX_PENDING_PER_WORKSPACE: '2',
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -512,6 +513,10 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   assert.equal((await request(scan, alpha, { method: 'DELETE' })).status, 404);
   assert.deepEqual(await (await request(scan, beta)).json(), b);
   const cancelled = await submit(beta, 'cancel-own');
+  const atQuota = await request('/v1/scans', beta, { method: 'POST', headers: { 'idempotency-key': 'beta-at-quota' } });
+  assert.equal(atQuota.status, 429);
+  assert.equal(atQuota.headers.get('retry-after'), '5');
+  assert.deepEqual(await atQuota.json(), { error: 'workspace-queue-full' });
   const cancelPath = '/v1/scans/' + cancelled.id;
   const cancelledResponse = await request(cancelPath, beta, { method: 'DELETE' });
   assert.equal(cancelledResponse.status, 200);
@@ -580,6 +585,73 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   assert.ok(!(await store.jobs.list()).some(({ id }) => id === b.id));
   service.kill('SIGTERM');
   assert.deepEqual(await closed, [0, null]);
+});
+
+test('enforces workspace and global queue limits across API instances', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 15000,
+}, async (t) => {
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connection = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const options = { maxPending: 3, maxPendingPerWorkspace: 2 };
+  await assert.rejects(postgresReportStore(connection, { maxPendingPerWorkspace: 0 }), /positive integer/);
+  const tokens = { alpha: 'alpha-queue-capacity-test-token-123', beta: 'beta-queue-capacity-test-token-123' };
+  const stores = [];
+  const servers = [];
+  const accepted = [];
+  t.after(async () => {
+    await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+    await Promise.all(accepted.map(({ id, workspace }) => stores[0].jobs.cancel(id, workspace)));
+    await Promise.all(stores.map((store) => store.close()));
+  });
+  for (let index = 0; index < 2; index++) {
+    const store = await postgresReportStore(connection, options);
+    stores.push(store);
+    const server = createLocalReportServer({
+      store, fixture: 'test/fixtures/regression-baseline.html', workspaceTokens: JSON.stringify(tokens),
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    servers.push(server);
+  }
+  const origins = servers.map((server) => `http://127.0.0.1:${server.address().port}`);
+  async function submit(index, workspace, key) {
+    const response = await fetch(origins[index] + '/v1/scans', {
+      method: 'POST', signal: AbortSignal.timeout(5000),
+      headers: { authorization: 'Bearer ' + tokens[workspace], 'idempotency-key': key },
+    });
+    const body = await response.json();
+    if (response.status === 202) accepted.push({ id: body.id, key, workspace });
+    return { status: response.status, retryAfter: response.headers.get('retry-after'), body };
+  }
+
+  const burst = await Promise.all(Array.from({ length: 8 }, (_, index) => submit(index % 2, 'alpha', 'quota-' + index)));
+  const admitted = burst.filter(({ status }) => status === 202);
+  const workspaceFull = { status: 429, retryAfter: '5', body: { error: 'workspace-queue-full' } };
+  const queueFull = { status: 503, retryAfter: '5', body: { error: 'scan-queue-full' } };
+  assert.equal(admitted.length, 2);
+  assert.deepEqual(burst.filter(({ status }) => status !== 202), Array(6).fill(workspaceFull));
+  const [original] = accepted;
+  assert.equal((await submit(1, 'beta', original.key)).status, 202);
+  assert.deepEqual(await submit(0, 'beta', 'beta-global-limit'), queueFull);
+  assert.deepEqual(await submit(1, 'alpha', 'alpha-workspace-limit'), workspaceFull);
+  for (const index of [0, 1]) {
+    const replay = await submit(index, 'alpha', original.key);
+    assert.equal(replay.status, 202);
+    assert.equal(replay.body.id, original.id);
+  }
+
+  const claimed = await stores[0].jobs.claim();
+  assert.ok(admitted.some(({ body }) => body.id === claimed.id));
+  assert.deepEqual(await submit(0, 'alpha', 'alpha-still-running'), workspaceFull);
+  assert.equal(await stores[0].jobs.finish(claimed, null, 'fixture-scan-failed'), true);
+  const resumed = await submit(1, 'alpha', 'alpha-resumed');
+  assert.equal(resumed.status, 202);
+  assert.deepEqual(await submit(0, 'alpha', 'alpha-full-again'), workspaceFull);
+  assert.equal((await stores[1].jobs.cancel(resumed.body.id, 'alpha')).state, 'cancelled');
+  assert.equal((await submit(0, 'beta', 'beta-resumed')).status, 202);
+  assert.deepEqual(await submit(0, 'beta', 'beta-own-limit'), workspaceFull);
+  assert.deepEqual(await submit(1, 'alpha', 'alpha-global-limit'), queueFull);
 });
 
 test('bounds concurrent submissions across service instances while preserving status and replays', {
