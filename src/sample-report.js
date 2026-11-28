@@ -1,3 +1,4 @@
+import orderDemo from '../benchmark/order-dialog-result.json' with { type: 'json' };
 import { comparisonHtml } from './comparison-html.js';
 import { readBoundedFile } from './report-file.js';
 import { compareReports } from './report-comparison.js';
@@ -22,6 +23,7 @@ export async function sampleReportResponse(path) {
         type: 'text/html',
         content: renderReport(before, {
           reportId: baselineId,
+          orderDemo,
           repairHandoffUrl: '/sample/repair.json',
           sampleComparisonUrl: '/sample/comparison',
         }),

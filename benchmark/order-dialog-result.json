@@ -1,0 +1,11 @@
+{
+  "fixture": "order-dialog",
+  "version": 1,
+  "steps": [
+    "Opened the named modal by keyboard and restored focus on dismissal.",
+    "An incomplete selection produced an error and left the cart unopened.",
+    "Recovered by selecting Hardcover and verified the edition and price in the cart.",
+    "Reached order review and verified quantity, edition and total.",
+    "Confirmed the simulated order and observed the submit button become disabled."
+  ]
+}

@@ -52,7 +52,7 @@ ${lines.map(line => '<p>' + escapeHtml(line) + '</p>').join('')}
 ${reportCopyButton('Copy task evidence', lines.join('\n'))}</section>`;
 }
 
-export function renderReport(report, { reportId, downloadUrl, worklistUrl, worklistCsvUrl, repairHandoffUrl, htmlDownloadUrl, sampleComparisonUrl } = {}) {
+export function renderReport(report, { reportId, downloadUrl, worklistUrl, worklistCsvUrl, repairHandoffUrl, htmlDownloadUrl, sampleComparisonUrl, orderDemo } = {}) {
   const scopes = new Map([
     ['offline-static-html', 'Local HTML file'],
     ['single-http-document', 'Single HTTP document'],
@@ -107,6 +107,23 @@ ${withheld}
 <p class="report-brand">IsAgentReady</p><h1>${sampleComparisonUrl ? 'Sample readiness report' : 'Readiness report'}</h1>
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
 </header>
+${downloads || sampleComparisonUrl ? `<nav class="report-index" aria-label="Report sections"><a href="#overview">Summary</a><a href="#journey-coverage">Customer journeys</a><a href="#findings">Findings &amp; repairs</a></nav>` : ''}
+<section class="panel" id="overview"><h2>Executive summary</h2>
+<div class="metric-grid"><div><strong>${counts.fail}</strong>Checks needing repair</div><div><strong>${counts.pass}</strong>Checks passed</div><div><strong>${counts['not-applicable']}</strong>Outside applicability</div></div>
+<p>${counts.fail ? 'Start with the failed checks in Findings. Each includes evidence and a way to verify the repair.' : 'Review the evidence and confirm the customer journeys that matter for this site.'}</p></section>
+<section class="panel" id="journey-coverage"><h2>Customer journey coverage</h2>
+<p>Interactive completion on the assessed page is untested. Select a journey to see what an end-to-end assessment needs to establish.</p>
+${[
+  ['Shopping and checkout', 'Find a product, open its options, recover from an invalid selection, preserve the variant in the cart, review totals and receive one confirmation after an authorized test order.'],
+  ['Booking and scheduling', 'Find an available slot in the intended timezone, select it, recover from a slot conflict and verify the confirmed appointment details.'],
+  ['Quotes and lead forms', 'Open the form, identify required fields, recover from validation errors and verify receipt of the intended request.'],
+  ['Account and support', 'Locate support, navigate a sign-in or consent boundary, resume the intended workflow and identify a case receipt in an authorized test account.']
+].map(([title, text]) => `<details class="journey-row"><summary>${title}</summary><p>${text}</p></details>`).join('')}
+</section>
+${orderDemo ? `<section class="panel journey-proof"><p class="proof-label">Separate benchmark · Controlled storefront</p>
+<h2>Can a browser reader complete a demo order?</h2><p>Recorded Chromium run using named controls and keyboard input on an offline test store.</p>
+<ol>${orderDemo.steps.map(step => '<li>' + escapeHtml(step) + '</li>').join('')}</ol>
+<p>Payment processing, inventory reservation and backend duplicate-order handling remain untested.</p></section>` : ''}
 ${assessmentSection}
 ${pricingJourneyPanel(report.pricingJourney)}
 ${discoveryPanel(report.discovery)}
@@ -139,5 +156,17 @@ ${reportFilters('Filter findings', filters)}
 ${findings.join('\n')}
 </section>
 ${reportId ? `<p>Report ID <code>${escapeHtml(reportId)}</code></p>` : ''}
-`, { copyControls: true });
+`, { copyControls: true, styles: `
+.report-index { display:flex; flex-wrap:wrap; gap:.6rem 1.5rem; padding:1rem .25rem; border-bottom:1px solid #cad4c7; }
+.report-index a { font-weight:650; }
+.metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.75rem; margin:1rem 0; }
+.metric-grid div { padding:1rem; background:#f0f4eb; border-radius:.65rem; }
+.metric-grid strong { display:block; font-size:2rem; line-height:1.15; color:#244938; }
+.journey-row { padding:.85rem 0; border-top:1px solid #dae2d8; }
+.journey-row p { max-width:75ch; }
+.journey-proof { border-left:4px solid #477651; }
+.journey-proof li { margin:.55rem 0; }
+.proof-label { color:#365e44; font-weight:700; }
+@media print { .report-index { display:none; } }
+` });
 }

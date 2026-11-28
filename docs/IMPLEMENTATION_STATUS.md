@@ -1226,3 +1226,6 @@ New single-document reports count head-declared RSS/Atom, JSON/JSON-LD, Markdown
 
 ### Captured pricing navigation and retrieval
 Added an offline task replay from a supplied entry page to one uniquely labeled pricing destination. Reports show navigation cost in documents and steps and evaluate two extraction profiles against an independent expected answer. The example recovered the expected price from text and detected a conflicting structured offer. Live/browser traversal and broad agent validation remain pending. Default suite passed 88 tests with 16 environment-dependent skips. Verified JSON generation and HTML export with the example capture.
+
+### Browser interaction benchmark and agency report
+The sample report includes a separate offline Chromium demo order replay. Run python3 benchmark/run-order-dialog.py with Playwright and Chromium installed. It verifies keyboard dialog entry and dismissal, focus restoration, validation recovery, cart selection, review total and a simulated confirmation. Customer-specific interactive tests, backend effects, booking and lead workflows are unverified. Added a report summary and expandable journey coverage. Checked layout at 390 and 1360 pixels and expanded the shopping journey in Chromium. Default suite passed 88 tests and skipped 16 environment-dependent tests.

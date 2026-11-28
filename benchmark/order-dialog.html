@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'">
+<title>Controlled order fixture</title>
+<main><h1>Field notebook</h1><button id="choose">Choose edition</button>
+<dialog aria-labelledby="heading"><h2 id="heading">Configure notebook</h2>
+<label>Edition <select id="edition" required><option value="">Choose an edition</option><option>Hardcover</option></select></label>
+<button id="add">Add to cart</button><p role="alert"></p></dialog>
+<section hidden id="cart"><h2>Cart</h2><p id="item"></p><button id="review">Review order</button></section>
+<section hidden id="checkout"><h2>Order review</h2><p>Hardcover · 1 item · USD 24</p><button id="confirm">Place demo order</button></section>
+<p role="status"></p></main>
+<script>
+const dialog = document.querySelector('dialog');
+document.querySelector('#choose').onclick = () => dialog.showModal();
+document.querySelector('#add').onclick = () => {
+  if (!document.querySelector('#edition').value) {
+    document.querySelector('[role="alert"]').textContent = 'Choose an edition first';
+    return;
+  }
+  dialog.close();
+  document.querySelector('#cart').hidden = false;
+  document.querySelector('#item').textContent = document.querySelector('#edition').value + ' · USD 24';
+};
+document.querySelector('#review').onclick = () => { document.querySelector('#checkout').hidden = false; };
+document.querySelector('#confirm').onclick = event => {
+  event.currentTarget.disabled = true;
+  document.querySelector('[role="status"]').textContent = 'Demo order confirmed';
+};
+</script></html>
