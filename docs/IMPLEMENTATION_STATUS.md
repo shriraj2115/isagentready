@@ -1236,3 +1236,7 @@ A local CLI reads a supplied HAR and exports an origin-level HTML summary. Brows
 ## Node runtime and baseline
 
 On 2026-11-28 the working tree was clean and the fast-forward pull was up to date. Node v24.22.3 ran the baseline. The initial install failed creating the default npm cache. With a writable workspace cache, npm ci --ignore-scripts installed 18 packages. npm test reported 105 tests, 89 passed, 16 skipped and zero failed. All five benchmark suites passed with zero mismatches. npm audit --audit-level=high reported zero vulnerabilities. After adding the engine constraint and .nvmrc, the clean install and test run again passed with the same counts.
+
+### Vulnerability reporting
+
+Added root SECURITY.md with private reporting guidance and a fallback contact request. Checked that its local threat-model link points to a nonempty tracked document. Git diff whitespace validation passed.
