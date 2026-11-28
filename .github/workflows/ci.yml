@@ -23,8 +23,6 @@ jobs:
       - name: Verify isolated fixture scanning
         run: bash test/fixture-scanner-docker.sh
       - name: Run tests and coverage with PostgreSQL
-        env:
-          ISAGENTREADY_TEST_DOCKER_CAPTURE: '1'
         run: bash test/postgres-docker.sh
       - name: Check the static scanner against positive and negative fixture baselines
         run: |

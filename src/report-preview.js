@@ -1,5 +1,6 @@
 import { assessStaticFindings } from './static-assessment.js';
 import { summarizeFindings } from './finding-summary.js';
+import { escapeHtml, reportPage } from './report-html.js';
 
 export function reportPreview(report) {
   if (report?.schemaVersion !== 1 || !Array.isArray(report.findings)) {
@@ -25,4 +26,19 @@ export function reportPreview(report) {
     examples,
     additionalIssueCount: summary.fail - examples.length,
   };
+}
+
+export function renderLockedReportPreview(preview) {
+  const assessment = preview.assessment?.score == null ? 'Readiness score unavailable.'
+    : `Score ${preview.assessment.score}/100 · Coverage ${preview.assessment.coveragePercent}%`;
+  const scope = preview.scope === 'single-http-document' ? 'Single HTTP document' : 'Local HTML file';
+  const examples = preview.examples.map(({ id, remediation }) =>
+    `<article><h2>${escapeHtml(id)}</h2><p>${escapeHtml(remediation)}</p></article>`).join('\n');
+  const more = preview.additionalIssueCount ? `<p>Additional issues: ${preview.additionalIssueCount}</p>` : '';
+  return reportPage('IsAgentReady report preview', `<h1>Report preview</h1>
+<p>${scope} · ${assessment}</p>
+<p>Full report locked.</p>
+${examples}
+${more}
+<p><a href="/">Back to scanner</a></p>`);
 }

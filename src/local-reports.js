@@ -2,7 +2,7 @@ import { copyScriptPolicy } from './report-copy.js';
 import { sampleReportResponse } from './sample-report.js';
 import { verifyRepairHandoff } from './repair-verification.js';
 import { reportRepairHandoff, reportWorklist, reportWorklistCsv } from './report-worklist.js';
-import { reportPreview } from './report-preview.js';
+import { renderLockedReportPreview, reportPreview } from './report-preview.js';
 import { loadJobFixture } from './fixture-job-worker.js';
 import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js';
 import { comparisonHtml } from './comparison-html.js';
@@ -90,27 +90,63 @@ function renderJob(job, preview, previousReportId) {
   { formAction: "'self'" });
 }
 
-async function loadReport(store, id) {
-  const bytes = await store.read(id);
+async function loadReport(store, id, requireEntitlement = false, workspace = '') {
+  const bytes = requireEntitlement ? await store.readEntitled(id, workspace) : await store.read(id, workspace);
   const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   verifyReportIntegrity(report);
   return report;
 }
 
-export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory), apiToken, fixtureBroker }) {
-  if (apiToken !== undefined && (typeof apiToken !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(apiToken))) {
+const tokenPattern = /^[A-Za-z0-9_-]{32,128}$/;
+const hash = (value) => createHash('sha256').update(value).digest();
+
+function workspaceCredentials(config, operator) {
+  if (config === undefined) return null;
+  const invalid = () => new Error('Workspace tokens must be a JSON object with unique credentials and valid workspace IDs');
+  let configured;
+  try {
+    configured = JSON.parse(config);
+  } catch {
+    throw invalid();
+  }
+  if (!configured || typeof configured !== 'object' || Array.isArray(configured)) throw invalid();
+  const entries = Object.entries(configured);
+  if (!entries.length) throw invalid();
+  const credentials = new Map();
+  const operatorDigest = operator?.toString('hex');
+  for (const [workspace, token] of entries) {
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(workspace) || typeof token !== 'string' || !tokenPattern.test(token)) {
+      throw invalid();
+    }
+    const digest = hash('Bearer ' + token).toString('hex');
+    if (digest === operatorDigest || credentials.has(digest)) throw invalid();
+    credentials.set(digest, workspace);
+  }
+  return credentials;
+}
+
+export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory),
+  apiToken, brokerSnapshot, requireReportEntitlement = false, workspaceTokens }) {
+  if (apiToken !== undefined && (typeof apiToken !== 'string' || !tokenPattern.test(apiToken))) {
     throw new Error('REST token must have 32 to 128 URL-safe characters');
   }
-  const hash = (value) => createHash('sha256').update(value).digest();
+  if (requireReportEntitlement && typeof store.readEntitled !== 'function') {
+    throw new Error('Report entitlements require the PostgreSQL store');
+  }
   const expected = apiToken === undefined ? null : hash('Bearer ' + apiToken);
+  const workspaces = workspaceCredentials(workspaceTokens, expected);
+  if (workspaces && (!store.jobs || typeof store.readEntitled !== 'function')) {
+    throw new Error('Workspace tokens require the PostgreSQL store');
+  }
   let submissionsInFlight = 0;
-  async function submitFixture(key) {
+  let readingQueue = false;
+  async function submitFixture(key, workspace = '') {
     // Bound requests waiting for fixture I/O or an admission connection.
     if (submissionsInFlight >= 8) return {};
     submissionsInFlight++;
     try {
       const { fingerprint } = await loadJobFixture(fixture);
-      return { fingerprint, job: await store.jobs.submit(key, fingerprint) };
+      return { fingerprint, job: await store.jobs.submit(key, fingerprint, workspace) };
     } finally {
       submissionsInFlight--;
     }
@@ -125,18 +161,44 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     const send = (status, content, type = 'text/plain') => {
       response.writeHead(status, { 'content-type': type + '; charset=utf-8' }).end(content);
     };
+    const json = (status, value) => send(status, JSON.stringify(value), 'application/json');
     if (request.headers.host !== host) return send(421, 'Use the local scanner address.');
 
-    if (fixtureBroker && request.url.startsWith('/internal/fixture-jobs/')) return fixtureBroker(request, send);
+    const api = request.url.startsWith('/v1/');
+    if (workspaces && !api) return send(404, 'Use the workspace REST API.');
+    const operations = request.url === '/v1/ops/queue';
+    let workspace = '';
+    if (api && (expected || workspaces)) {
+      const digest = hash(request.headers.authorization ?? '');
+      if (workspaces && !operations) workspace = workspaces.get(digest.toString('hex'));
+      if (workspace === undefined || (workspace === '' && expected && !timingSafeEqual(expected, digest))) {
+        response.setHeader('www-authenticate', 'Bearer');
+        return json(401, { error: 'unauthorized' });
+      }
+    }
 
-    if (expected && request.url.startsWith('/v1/') &&
-        !timingSafeEqual(expected, hash(request.headers.authorization ?? ''))) {
-      response.setHeader('www-authenticate', 'Bearer');
-      return send(401, '{"error":"unauthorized"}', 'application/json');
+    if (operations) {
+      if (!expected || !store.jobs) return json(404, { error: 'not-found' });
+      if (request.method !== 'GET') {
+        response.setHeader('allow', 'GET');
+        return json(405, { error: 'method-not-allowed' });
+      }
+      if (readingQueue) {
+        response.setHeader('retry-after', '1');
+        return json(503, { error: 'queue-metrics-busy' });
+      }
+      readingQueue = true;
+      try {
+        const queue = await store.jobs.queueSnapshot();
+        return json(200, { queue, broker: brokerSnapshot?.() ?? null });
+      } catch {
+        return json(503, { error: 'queue-metrics-unavailable' });
+      } finally {
+        readingQueue = false;
+      }
     }
 
     if (store.jobs && (request.url === '/v1/scans' || request.url.startsWith('/v1/scans/'))) {
-      const json = (status, value) => send(status, JSON.stringify(value), 'application/json');
       try {
         let job;
         if (request.url === '/v1/scans' && request.method === 'POST') {
@@ -147,7 +209,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
               Number(request.headers['content-length'] ?? 0) !== 0 || request.headers['transfer-encoding']) {
             return json(400, { error: 'invalid-scan-request' });
           }
-          const admitted = await submitFixture(key);
+          const admitted = await submitFixture(key, workspace);
           job = admitted.job;
           if (!job) {
             response.setHeader('retry-after', '5');
@@ -159,11 +221,11 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
           if ((request.headers.origin && request.headers.origin !== `http://${host}`) ||
               request.headers['sec-fetch-site'] === 'cross-site') return json(403, { error: 'origin-denied' });
           const id = reportFile.exec(request.url.slice('/v1/scans/'.length) + '.json')?.[1];
-          if (id) job = await store.jobs.cancel(id);
+          if (id) job = await store.jobs.cancel(id, workspace);
           if (job && job.state !== 'cancelled') return json(409, { error: 'scan-already-finished' });
         } else if (request.method === 'GET') {
           const id = reportFile.exec(request.url.slice('/v1/scans/'.length) + '.json')?.[1];
-          if (id) job = await store.jobs.status(id);
+          if (id) job = await store.jobs.status(id, workspace);
         }
         if (!job) return json(404, { error: 'not-found' });
         return json(request.method === 'POST' ? 202 : 200, {
@@ -176,7 +238,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       }
     }
 
-    if (request.url.startsWith('/v1/')) {
+    if (api) {
       const reportPath = request.url.startsWith('/v1/reports/') ? request.url.slice('/v1/reports/'.length) : '';
       const preview = reportPath.endsWith('/preview');
       const id = reportFile.exec((preview ? reportPath.slice(0, -'/preview'.length) : reportPath) + '.json')?.[1];
@@ -186,10 +248,12 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
         return send(405, '{"error":"method-not-allowed"}', 'application/json');
       }
       try {
-        const report = await loadReport(store, id);
+        const entitledRead = !preview && (requireReportEntitlement || Boolean(workspaces));
+        const report = await loadReport(store, id, entitledRead, workspace);
         return send(200, JSON.stringify(preview ? reportPreview(report) : report), 'application/json');
       } catch (error) {
         if (error.code === 'ENOENT') return send(404, '{"error":"not-found"}', 'application/json');
+        if (error.code === 'REPORT_LOCKED') return json(403, { error: 'report-locked', previewUrl: '/v1/reports/' + id + '/preview' });
         return send(500, '{"error":"report-unavailable"}', 'application/json');
       }
     }
@@ -253,7 +317,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
         if (query.size !== 2 || ids.some((id) => !reportFile.test(id + '.json'))) {
           return send(400, 'Select two saved reports.');
         }
-        const [before, after] = await Promise.all(ids.map((id) => loadReport(store, id)));
+        const [before, after] = await Promise.all(ids.map((id) => loadReport(store, id, requireReportEntitlement)));
         if (downloadVerification) {
           const handoff = reportRepairHandoff(before, ids[0]);
           const result = verifyRepairHandoff(handoff, before, after);
@@ -282,7 +346,14 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       const reportId = suffix ? path.slice(0, -suffix.length) : path;
       const id = reportFile.exec(reportId + '.json')?.[1];
       if (request.method !== 'GET' || !id) return send(404, 'Report not found.');
-      const report = await loadReport(store, id);
+      let report;
+      try {
+        report = await loadReport(store, id, requireReportEntitlement);
+      } catch (error) {
+        if (error.code !== 'REPORT_LOCKED' || suffix) throw error;
+        const preview = reportPreview(await loadReport(store, id));
+        return send(200, renderLockedReportPreview(preview), 'text/html');
+      }
       if (repairHandoff) {
         const content = JSON.stringify(reportRepairHandoff(report, id), null, 2) + '\n';
         response.setHeader('content-disposition', `attachment; filename="isagentready-${id}-repair.json"`);
@@ -315,6 +386,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       }
       return send(200, content, 'text/html');
     } catch (error) {
+      if (error.code === 'REPORT_LOCKED') return send(403, 'Full report access is locked.');
       return send(error.code === 'ENOENT' && request.method === 'GET' ? 404 : 500,
         'Report operation failed.');
     }

@@ -1,5 +1,4 @@
-import { spawn } from 'node:child_process';
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startFixtureJobs } from '../src/fixture-job-worker.js';
@@ -100,6 +99,118 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   assert.match(comparisonPage, /Regressed: 6/);
   assert.match(comparisonPage, /Before<\/th><td>100<\/td><td>100% \(6 of 6\)/);
   assert.match(comparisonPage, /After<\/th><td>0<\/td><td>100% \(6 of 6\)/);
+});
+
+test('enforces report grants across previews, full views, exports and comparisons', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 15000,
+}, async (t) => {
+  const { execFile, spawn } = await import('node:child_process');
+  const { randomUUID } = await import('node:crypto');
+  const { promisify } = await import('node:util');
+  const { scanFixtureBytes } = await import('../src/controlled-fixture.js');
+  const { addReportIntegrity } = await import('../src/report-integrity.js');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const env = {
+    ISAGENTREADY_DATABASE_URL: process.env.ISAGENTREADY_TEST_DATABASE_URL,
+    ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT: '1',
+    ISAGENTREADY_API_TOKEN: 'fixture-report-grant-test-1234567890',
+  };
+  const store = await postgresReportStore(env.ISAGENTREADY_DATABASE_URL);
+  t.after(() => store.close());
+  const [first, second, missing] = Array.from({ length: 3 }, () => randomUUID());
+  const built = await scanFixtureBytes(Buffer.from('<html><main>Fixture</main>'));
+  const fullOnly = 'fixture-observation-available-with-grant';
+  const firstFinding = built.findings.find(({ status }) => status === 'fail');
+  firstFinding.evidence.observation = fullOnly;
+  firstFinding.remediation = '<script>escaped example</script>';
+  const report = addReportIntegrity(built);
+  const other = await scanFixtureBytes(Buffer.from('<html><title>Second</title><main>Fixture</main>'));
+  await store.save(first, JSON.stringify(report));
+  await store.save(second, JSON.stringify(other));
+
+  const grant = (id) => promisify(execFile)(process.execPath, ['src/grant-fixture-report.js', id], { env, timeout: 5000 });
+  async function start() {
+    const service = spawn(process.execPath, ['src/serve-fixture.js', 'test/fixtures/regression-baseline.html', '/unused'], {
+      env, stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    const closed = once(service, 'close');
+    t.after(async () => {
+      service.kill('SIGKILL');
+      await closed;
+    });
+    const [address] = await once(service.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+    const origin = new URL(address.toString().trim()).origin;
+    return {
+      get: (path, headers) => fetch(origin + path, { headers, signal: AbortSignal.timeout(5000) }),
+      stop: async () => {
+        service.kill('SIGTERM');
+        assert.deepEqual(await closed, [0, null]);
+      },
+    };
+  }
+  const service = await start();
+  const api = '/v1/reports/' + first;
+  const html = '/reports/' + first;
+  const compare = '/compare?before=' + first + '&after=' + second;
+  const token = { authorization: 'Bearer ' + env.ISAGENTREADY_API_TOKEN };
+  assert.equal((await service.get(api + '/preview')).status, 401);
+  const preview = await service.get(api + '/preview', token);
+  assert.equal(preview.status, 200);
+  const projected = await preview.json();
+  assert.ok(!JSON.stringify(projected).includes(fullOnly));
+  assert.equal(projected.examples.length, 2);
+  assert.ok(projected.additionalIssueCount > 0);
+  const locked = await service.get(api, { ...token, 'x-report-entitlement': 'granted' });
+  assert.equal(locked.status, 403);
+  assert.deepEqual(await locked.json(), { error: 'report-locked', previewUrl: api + '/preview' });
+  const lockedPage = await service.get(html);
+  assert.equal(lockedPage.status, 200);
+  const markup = await lockedPage.text();
+  assert.match(markup, /Full report locked/);
+  assert.match(markup, /&lt;script&gt;escaped example&lt;\/script&gt;/);
+  assert.doesNotMatch(markup, /fixture-observation-available-with-grant|Download JSON|<script>/);
+  const download = await service.get(html + '.json');
+  assert.equal(download.status, 403);
+  assert.equal(download.headers.get('content-disposition'), null);
+  assert.equal((await service.get(compare)).status, 403);
+  for (const suffix of ['.html', '/worklist.txt', '/worklist.csv', '/repair.json']) {
+    const response = await service.get(html + suffix);
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get('content-disposition'), null);
+  }
+  for (const path of ['/compare/download', '/compare/verification.json']) {
+    assert.equal((await service.get(compare.replace('/compare', path))).status, 403);
+  }
+  assert.equal((await service.get('/v1/reports/' + missing, token)).status, 404);
+  assert.equal((await service.get('/reports/' + missing)).status, 404);
+  await assert.rejects(() => grant(missing), { code: 1, stderr: 'Report not found.\n' });
+
+  for (const result of await Promise.all([grant(first), grant(first)])) {
+    assert.deepEqual(JSON.parse(result.stdout), { reportId: first, access: 'granted' });
+  }
+  const unlocked = await service.get(api, token);
+  assert.equal(unlocked.status, 200);
+  assert.deepEqual(await unlocked.json(), report);
+  assert.match(await (await service.get(html)).text(), /fixture-observation-available-with-grant/);
+  assert.equal((await service.get(compare)).status, 403);
+  await grant(second);
+  assert.equal((await service.get(compare)).status, 200);
+  for (const suffix of ['.html', '/worklist.txt', '/worklist.csv', '/repair.json']) {
+    assert.equal((await service.get(html + suffix)).status, 200);
+  }
+  for (const path of ['/compare/download', '/compare/verification.json']) {
+    assert.equal((await service.get(compare.replace('/compare', path))).status, 200);
+  }
+  await service.stop();
+
+  const restarted = await start();
+  const exported = await restarted.get(html + '.json');
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-disposition'), /^attachment;/);
+  assert.deepEqual(await exported.json(), report);
+  assert.deepEqual(await (await restarted.get(api + '/preview', token)).json(), projected);
+  await restarted.stop();
 });
 
 test('persists and processes idempotent REST scans after reopening the server', {
@@ -309,12 +420,11 @@ test('reclaims expired leases and prevents a stale worker from completing a scan
 
 });
 
-test('upgrades the existing scan state constraint and preserves jobs', {
+test('upgrades existing jobs and reports into the local operator scope', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
   timeout: 12000,
 }, async (t) => {
   const { default: pg } = await import('pg');
-  const { scanJobSchema } = await import('../src/postgres-scan-jobs.js');
   const { postgresReportStore } = await import('../src/postgres-report-store.js');
   const connection = new URL(process.env.ISAGENTREADY_TEST_DATABASE_URL);
   const schema = 'legacy_scan_jobs';
@@ -324,16 +434,128 @@ test('upgrades the existing scan state constraint and preserves jobs', {
   t.after(() => admin.end());
 
   await admin.query('CREATE SCHEMA legacy_scan_jobs');
-  const oldSchema = scanJobSchema.replace(/DO \$migration\$[\s\S]*?\$migration\$;/, '')
-    .replace(", 'cancelled'", '');
-  await admin.query(oldSchema);
+  await admin.query(`
+    CREATE TABLE scanner_reports (
+      id uuid PRIMARY KEY, saved_at timestamptz NOT NULL DEFAULT clock_timestamp(), report_json text NOT NULL
+    );
+    CREATE TABLE fixture_scan_jobs (
+      id uuid PRIMARY KEY, request_key text NOT NULL UNIQUE, fixture_sha256 text NOT NULL,
+      state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'completed', 'failed')),
+      created_at timestamptz NOT NULL DEFAULT clock_timestamp(), attempts integer NOT NULL DEFAULT 0,
+      lease_id uuid, lease_until timestamptz, error_code text
+    );
+  `);
   const id = '05000000-0000-0000-0000-000000000000';
   await admin.query('INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256) VALUES ($1, $2, $3)',
     [id, 'old-job', '0'.repeat(64)]);
+  await admin.query('INSERT INTO scanner_reports (id, report_json) VALUES ($1, $2)', [id, '{}']);
   const store = await postgresReportStore(connection.href);
   t.after(() => store.close());
   assert.equal((await store.jobs.status(id)).state, 'queued');
   assert.equal((await store.jobs.cancel(id)).state, 'cancelled');
+  assert.equal((await store.jobs.submit('old-job', '0'.repeat(64))).id, id);
+  assert.notEqual((await store.jobs.submit('old-job', '0'.repeat(64), 'workspace')).id, id);
+  assert.equal((await store.read(id)).toString(), '{}');
+  await assert.rejects(store.read(id, 'workspace'), { code: 'ENOENT' });
+});
+
+test('workspace credentials isolate idempotency, scan writes and report access', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 18000,
+}, async (t) => {
+  const { execFile, spawn } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connection = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const directory = await mkdtemp(join(tmpdir(), 'iar-workspaces-'));
+  const socket = join(directory, 'worker.sock');
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const alpha = 'fixture-alpha-workspace-test-credential';
+  const beta = 'fixture-beta-workspace-test-credential';
+  const operator = 'fixture-operations-test-credential';
+  const service = spawn(process.execPath, ['src/serve-fixture.js', fixture, directory], {
+    env: {
+      ISAGENTREADY_DATABASE_URL: connection,
+      ISAGENTREADY_BROKER_SOCKET: socket,
+      ISAGENTREADY_API_TOKEN: operator,
+      ISAGENTREADY_WORKSPACE_TOKENS: JSON.stringify({ alpha, beta }),
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const closed = once(service, 'close');
+  t.after(async () => {
+    service.kill('SIGKILL');
+    await closed;
+    await rm(directory, { recursive: true, force: true });
+  });
+  const [address] = await once(service.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+  const origin = new URL(address.toString().trim()).origin;
+  const request = (path, token, { method = 'GET', headers = {} } = {}) => fetch(origin + path, {
+    method, headers: { ...headers, ...(token && { authorization: 'Bearer ' + token }) },
+    signal: AbortSignal.timeout(5000),
+  });
+  const submit = async (token, key) => {
+    const response = await request('/v1/scans', token, { method: 'POST', headers: { 'idempotency-key': key } });
+    assert.equal(response.status, 202);
+    return response.json();
+  };
+  const [a, b] = await Promise.all([submit(alpha, 'shared-key'), submit(beta, 'shared-key')]);
+  assert.notEqual(a.id, b.id);
+  assert.deepEqual(await submit(alpha, 'shared-key'), a);
+  assert.deepEqual(await submit(beta, 'shared-key'), b);
+  assert.deepEqual(Object.keys(b).sort(), ['id', 'state']);
+
+  const scan = '/v1/scans/' + b.id;
+  assert.equal((await request(scan, undefined)).status, 401);
+  assert.equal((await request(scan, operator)).status, 401);
+  assert.equal((await request(scan, alpha, { headers: { 'x-workspace-id': 'beta' } })).status, 404);
+  assert.equal((await request(scan, alpha, { method: 'DELETE' })).status, 404);
+  assert.deepEqual(await (await request(scan, beta)).json(), b);
+  const cancelled = await submit(beta, 'cancel-own');
+  const cancelPath = '/v1/scans/' + cancelled.id;
+  const cancelledResponse = await request(cancelPath, beta, { method: 'DELETE' });
+  assert.equal(cancelledResponse.status, 200);
+  assert.equal((await cancelledResponse.json()).state, 'cancelled');
+  assert.equal((await request(cancelPath, alpha)).status, 404);
+  assert.equal((await request('/v1/ops/queue', alpha)).status, 401);
+  assert.equal((await request('/v1/ops/queue', operator)).status, 200);
+  for (const path of ['/', '/reports/' + b.id, '/reports/' + b.id + '.json', '/scans/' + b.id,
+    `/compare?before=${a.id}&after=${b.id}`]) {
+    assert.equal((await request(path, beta)).status, 404);
+  }
+
+  const run = promisify(execFile);
+  for (let index = 0; index < 2; index++) {
+    const worker = await run(process.execPath, ['src/run-brokered-fixture.js', socket, fixture], { env: {}, timeout: 8000 });
+    assert.deepEqual(JSON.parse(worker.stdout), { outcome: 'completed' });
+  }
+  assert.deepEqual(await (await request(scan, beta)).json(), {
+    id: b.id, state: 'completed', reportUrl: '/v1/reports/' + b.id,
+  });
+  const betaReport = '/v1/reports/' + b.id;
+  const alphaReport = '/v1/reports/' + a.id;
+  assert.equal((await request(alphaReport + '/preview', alpha)).status, 200);
+  assert.equal((await request(alphaReport + '/preview', beta)).status, 404);
+  assert.equal((await request(betaReport, alpha)).status, 404);
+  assert.equal((await request(betaReport + '/preview', alpha)).status, 404);
+  assert.equal((await request(betaReport + '/preview', beta)).status, 200);
+  assert.equal((await request(betaReport, beta)).status, 403);
+  assert.equal((await request(betaReport + '/unlock', beta, { method: 'POST' })).status, 404);
+
+  const store = await postgresReportStore(connection);
+  t.after(() => store.close());
+  assert.equal(await store.grantReportAccess(b.id), true);
+  const opened = await request(betaReport, beta);
+  assert.equal(opened.status, 200);
+  assert.equal((await opened.json()).assessment.score, 100);
+  assert.equal((await request(betaReport, alpha)).status, 404);
+  assert.equal((await request(alphaReport, alpha)).status, 403);
+  await assert.rejects(store.read(b.id), { code: 'ENOENT' });
+  assert.equal(await store.jobs.status(b.id), undefined);
+  assert.ok(!(await store.list()).some(({ id }) => id === b.id));
+  assert.ok(!(await store.jobs.list()).some(({ id }) => id === b.id));
+  service.kill('SIGTERM');
+  assert.deepEqual(await closed, [0, null]);
 });
 
 test('bounds concurrent submissions across service instances while preserving status and replays', {
@@ -456,108 +678,239 @@ test('serves report previews and job status while submission connections are blo
   assert.equal(finished.filter((result) => result.value?.status === 202).length, 8);
 });
 
-
-test('recovers from a failed capture in a separate fixture worker', {
+test('serves report and status reads while worker bookkeeping connections are blocked', {
   skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
-  timeout: 52000,
+  timeout: 15000,
 }, async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'iar-worker-test-'));
-  const fixture = join(directory, 'fixture.html');
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  await writeFile(fixture, Buffer.from([0xff]));
-  const apiToken = 'fixture-test-token-do-not-use-12345';
-  const brokerToken = 'fixture-broker-test-token-do-not-use';
-  const config = {
-    ...process.env,
-    ISAGENTREADY_DATABASE_URL: process.env.ISAGENTREADY_TEST_DATABASE_URL,
-    ISAGENTREADY_API_TOKEN: apiToken,
-    ISAGENTREADY_EXTERNAL_FIXTURE_WORKER: '1',
-    ISAGENTREADY_FIXTURE_BROKER_TOKEN: brokerToken,
-  };
-  function launch(args, env = config) {
-    const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'inherit'] });
-    const closed = once(child, 'close');
-    t.after(async () => {
-      child.kill('SIGTERM');
-      await closed;
-    });
-    return { child, closed };
-  }
-  const api = launch(['src/serve-fixture.js', fixture, 'unused-in-postgres-mode']);
-  const [address] = await Promise.race([
-    once(api.child.stdout, 'data'),
-    api.closed.then(([code, signal]) => assert.fail(`Fixture API exited before startup (${code ?? signal})`)),
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const { scanFixture } = await import('../src/controlled-fixture.js');
+  const connectionString = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const store = await postgresReportStore(connectionString);
+  const admin = new pg.Client({ connectionString });
+  const server = createLocalReportServer({ fixture, store });
+  t.after(async () => {
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await Promise.all([store.close(), admin.end()]);
+  });
+
+  const report = JSON.stringify(await scanFixture(fixture));
+  const reportId = '07000000-0000-0000-0000-000000000000';
+  await store.save(reportId, report);
+  const submitted = await store.jobs.submit('worker-stall-active', '0'.repeat(64));
+  const active = await store.jobs.claim();
+  assert.equal(active.id, submitted.id);
+  const queued = await store.jobs.submit('worker-stall-next', '0'.repeat(64));
+  await admin.connect();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  await admin.query('BEGIN');
+  await admin.query('LOCK TABLE fixture_scan_jobs IN SHARE MODE');
+  const operations = Promise.allSettled([
+    store.jobs.claim(),
+    ...Array.from({ length: 3 }, () => store.jobs.finish(active, report, null)),
   ]);
-  const origin = new URL(address.toString().trim()).origin;
-  const headers = { authorization: 'Bearer ' + apiToken };
-  const brokerHeaders = { authorization: 'Bearer ' + brokerToken, 'content-type': 'application/json' };
-  const broker = origin + '/internal/fixture-jobs/';
-  const denied = await fetch(broker + 'claim', { method: 'POST', headers });
-  assert.equal(denied.status, 401);
-  await denied.body.cancel();
-  const invalidCompletion = await fetch(broker + 'finish', {
-    method: 'POST', headers: brokerHeaders, body: '{}',
-  });
-  assert.equal(invalidCompletion.status, 400);
-  await invalidCompletion.body.cancel();
-  async function submit(key) {
-    const response = await fetch(origin + '/v1/scans', {
-      method: 'POST',
-      headers: { ...headers, 'idempotency-key': key },
-    });
-    assert.equal(response.status, 202);
-    return { ...await response.json(), url: origin + response.headers.get('location') };
-  }
-
-  async function readStatus(job) {
-    const response = await fetch(job.url, { headers });
-    assert.equal(response.status, 200);
-    return response.json();
-  }
-
-  async function waitForResult(job) {
-    const deadline = performance.now() + 21000;
-    while (performance.now() < deadline) {
-      const status = await readStatus(job);
-      if (status.state === 'completed' || status.state === 'failed') return status;
-      await new Promise((resolve) => setTimeout(resolve, 100));
+  let results;
+  try {
+    const blocked = async () => {
+      const { rows } = await admin.query(`
+        SELECT count(*)::int AS waiting FROM pg_locks
+        WHERE relation = 'fixture_scan_jobs'::regclass AND NOT granted
+      `);
+      return rows[0].waiting;
+    };
+    for (let attempt = 0; attempt < 50 && await blocked() < 2; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    assert.fail('Timed out waiting for the fixture worker to finish a job.');
+    assert.equal(await blocked(), 2);
+    const signal = AbortSignal.timeout(1500);
+    const [preview, status] = await Promise.all([
+      fetch(origin + '/v1/reports/' + reportId + '/preview', { signal }),
+      fetch(origin + '/v1/scans/' + active.id, { signal }),
+    ]);
+    assert.equal(preview.status, 200);
+    assert.equal((await preview.json()).assessment.score, 100);
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).state, 'running');
+    assert.equal(await blocked(), 2);
+  } finally {
+    await admin.query('ROLLBACK');
+    results = await operations;
+    await store.jobs.cancel(queued.id);
   }
+  assert.ok(results.every(({ status }) => status === 'fulfilled'));
+  assert.equal(results[0].value.id, queued.id);
+  assert.equal(results.filter(({ value }) => value === true).length, 1);
+  assert.equal((await store.jobs.status(active.id)).state, 'completed');
+  assert.equal((await store.read(active.id)).toString('utf8'), report);
+});
 
-  const invalid = await submit('separate-fixture-worker-invalid');
-  // Wait through the embedded worker's poll interval before starting the external worker.
-  await new Promise((resolve) => setTimeout(resolve, 450));
-  assert.equal((await readStatus(invalid)).state, 'queued');
-  const workerArgs = ['src/run-fixture-worker.js', fixture];
-  if (process.env.ISAGENTREADY_TEST_DOCKER_CAPTURE === '1') workerArgs.push('--docker');
-  const workerEnv = { ...config, ISAGENTREADY_FIXTURE_BROKER_URL: origin };
-  delete workerEnv.ISAGENTREADY_DATABASE_URL;
-  delete workerEnv.ISAGENTREADY_TEST_DATABASE_URL;
-  delete workerEnv.ISAGENTREADY_API_TOKEN;
-  delete workerEnv.ISAGENTREADY_POSTGRES_PASSWORD;
-  const worker = launch(workerArgs, workerEnv);
-
-  const failed = await waitForResult(invalid);
-  assert.equal(failed.state, 'failed');
-  assert.equal(failed.error, 'fixture-scan-failed');
-  assert.equal(failed.reportUrl, undefined);
-  const staleCompletion = await fetch(broker + 'finish', {
-    method: 'POST', headers: brokerHeaders,
-    body: JSON.stringify({ id: invalid.id, lease_id: invalid.id, report: null, error: 'fixture-scan-failed' }),
+test('snapshots only active PostgreSQL jobs with age, capacity and expired leases', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connectionString = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  const store = await postgresReportStore(connectionString, { maxPending: 3 });
+  const admin = new pg.Client({ connectionString });
+  const jobs = [];
+  t.after(async () => {
+    await Promise.all(jobs.map(({ id }) => store.jobs.cancel(id)));
+    await Promise.all([store.close(), admin.end()]);
   });
-  assert.equal(staleCompletion.status, 409);
-  await staleCompletion.body.cancel();
-  const missing = await fetch(origin + '/v1/reports/' + invalid.id, { headers });
-  assert.equal(missing.status, 404);
+  await admin.connect();
+  const submit = async (key) => {
+    const job = await store.jobs.submit(key, '0'.repeat(64));
+    jobs.push(job);
+    return job.id;
+  };
+  const cancelled = await submit('queue-metrics-cancelled');
+  await store.jobs.cancel(cancelled);
+  const running = await submit('queue-metrics-running');
+  assert.equal((await store.jobs.claim()).id, running);
+  const runningSnapshot = { queued: 0, running: 1, expiredLeases: 0, oldestQueuedAgeSeconds: null, capacity: 3 };
+  assert.deepEqual(await store.jobs.queueSnapshot(), runningSnapshot);
+  const older = await submit('queue-metrics-older');
+  await submit('queue-metrics-newer');
+  await admin.query("UPDATE fixture_scan_jobs SET created_at = statement_timestamp() - interval '90 seconds' WHERE id = $1", [older]);
+  await admin.query(`UPDATE fixture_scan_jobs SET created_at = statement_timestamp() - interval '3 hours',
+    lease_until = statement_timestamp() - interval '1 second' WHERE id = $1`, [running]);
+  const { oldestQueuedAgeSeconds, ...snapshot } = await store.jobs.queueSnapshot();
+  assert.deepEqual(snapshot, { queued: 2, running: 1, expiredLeases: 1, capacity: 3 });
+  assert.ok(oldestQueuedAgeSeconds >= 90 && oldestQueuedAgeSeconds < 105);
+});
 
+test('hands a queued scan to a separate worker over the private broker', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 30000,
+}, async (t) => {
+  const { execFile, spawn } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { basename, resolve } = await import('node:path');
+  const run = promisify(execFile);
+  const directory = await mkdtemp(join(tmpdir(), 'iar-worker-'));
+  const fixture = join(directory, 'fixture.html');
+  const socket = join(directory, 'worker.sock');
+  const apiToken = 'fixture-broker-queue-ops-test-token';
+  const headers = { authorization: 'Bearer ' + apiToken };
+  t.after(() => rm(directory, { recursive: true, force: true }));
   await copyFile('test/fixtures/regression-baseline.html', fixture);
-  const valid = await submit('separate-fixture-worker-valid');
-  const status = await waitForResult(valid);
+  const service = spawn(process.execPath, ['src/serve-fixture.js', fixture, directory], {
+    env: {
+      ISAGENTREADY_DATABASE_URL: process.env.ISAGENTREADY_TEST_DATABASE_URL,
+      ISAGENTREADY_BROKER_SOCKET: socket,
+      ISAGENTREADY_API_TOKEN: apiToken,
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const closed = once(service, 'close');
+  t.after(async () => {
+    service.kill('SIGKILL');
+    await closed;
+  });
+  const [address] = await once(service.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+  const origin = new URL(address.toString().trim()).origin;
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const submit = (key) => fetch(origin + '/v1/scans', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': key },
+  });
+  const get = (path) => fetch(origin + path, { headers });
+  const scan = await submit('brokered-scan');
+  assert.equal(scan.status, 202);
+  const { id } = await scan.json();
+  assert.equal((await fetch(origin + '/claim', { method: 'POST' })).status, 404);
+  const metrics = await get('/v1/ops/queue');
+  assert.equal(metrics.status, 200);
+  const { queue, broker } = await metrics.json();
+  assert.equal(queue.queued, 1);
+  assert.equal(queue.running, 0);
+  assert.deepEqual(broker, {
+    claim: { inFlight: 0, limit: 1, rejected: 0 },
+    finish: { inFlight: 0, limit: 2, rejected: 0 },
+  });
+  const workerImage = process.env.ISAGENTREADY_TEST_WORKER_IMAGE;
+  const dockerOptions = ['run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges', '--memory', '256m', '--cpus', '1', '--pids-limit', '64',
+    '--user', `${process.getuid()}:${process.getgid()}`, '--mount',
+    `type=bind,src=${directory},dst=/worker,readonly`];
+  const imageArgs = [workerImage, '/app/src/run-brokered-fixture.js', '/worker/worker.sock', '/worker/fixture.html'];
+  const nativeArgs = [resolve('src/run-brokered-fixture.js'), socket, fixture];
+  const runWorker = () => workerImage
+    ? run('docker', [...dockerOptions, ...imageArgs], { timeout: 8000 })
+    : run(process.execPath, nativeArgs, { env: {}, timeout: 8000 });
+
+  assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'completed' });
+  const status = await (await get('/v1/scans/' + id)).json();
   assert.equal(status.state, 'completed');
-  const report = await fetch(origin + status.reportUrl, { headers });
+  const report = await get(status.reportUrl);
   assert.equal(report.status, 200);
   assert.equal((await report.json()).assessment.score, 100);
-  worker.child.kill('SIGTERM');
-  assert.deepEqual(await worker.closed, [0, null]);
+  assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'idle' });
+
+  const pending = await submit('brokered-fixture-changed');
+  assert.equal(pending.status, 202);
+  await writeFile(fixture, '<title>Changed</title>');
+  assert.deepEqual(JSON.parse((await runWorker()).stdout), { outcome: 'failed' });
+  const failed = await (await get(pending.headers.get('location'))).json();
+  assert.equal(failed.error, 'fixture-changed');
+  assert.equal(failed.reportUrl, undefined);
+
+  await copyFile('test/fixtures/regression-baseline.html', fixture);
+  async function enqueue(key) {
+    const response = await submit(key);
+    assert.equal(response.status, 202);
+    return response.headers.get('location');
+  }
+  async function waitForReport(location) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const response = await get(location);
+      assert.equal(response.status, 200);
+      const job = await response.json();
+      if (job.state === 'completed') {
+        const report = await get(job.reportUrl);
+        assert.equal(report.status, 200);
+        assert.equal((await report.json()).assessment.score, 100);
+        return job.reportUrl;
+      }
+      assert.ok(['queued', 'running'].includes(job.state));
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    assert.fail('Watch worker did not finish the queued scan');
+  }
+  const first = await enqueue('watch-first');
+  const second = await enqueue('watch-second');
+  const container = basename(directory);
+  const watch = workerImage
+    ? spawn('docker', [...dockerOptions, '--name', container, ...imageArgs, '--watch'],
+      { stdio: ['ignore', 'pipe', 'inherit'] })
+    : spawn(process.execPath, [...nativeArgs, '--watch'], { env: {}, stdio: ['ignore', 'pipe', 'inherit'] });
+  const watchClosed = once(watch, 'close');
+  let output = '';
+  watch.stdout.on('data', (data) => { output += data; });
+  const stopWatch = () => workerImage
+    ? run('docker', ['stop', '--time', '12', container], { timeout: 15000 })
+    : watch.kill('SIGTERM');
+  t.after(async () => {
+    if (watch.exitCode === null && watch.signalCode === null) {
+      if (workerImage) await run('docker', ['rm', '-f', container], { timeout: 5000 }).catch(() => {});
+      watch.kill('SIGKILL');
+    }
+    await watchClosed;
+  });
+  const reports = await Promise.all([waitForReport(first), waitForReport(second)]);
+  reports.push(await waitForReport(await enqueue('watch-later')));
+  await stopWatch();
+  assert.deepEqual(await watchClosed, [0, null]);
+  assert.equal(new Set(reports).size, 3);
+  assert.deepEqual(output.trim().split('\n').map((line) => JSON.parse(line)), [
+    { outcome: 'completed' }, { outcome: 'completed' }, { outcome: 'completed' },
+  ]);
+
+  assert.equal(service.kill('SIGTERM'), true);
+  assert.deepEqual(await closed, [0, null]);
+  await assert.rejects(stat(socket), { code: 'ENOENT' });
 });

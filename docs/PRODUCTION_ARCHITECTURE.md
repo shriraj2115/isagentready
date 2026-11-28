@@ -54,8 +54,7 @@ It returns the same versioned JSON as report export, with `Cache-Control:
 no-store`. Invalid or missing IDs return 404. Other methods at a valid
 report path return 405. Storage or integrity failure returns a generic 500.
 This route shares the loopback-only operator boundary. Authenticated
-production access, scan submission, job status, the broker and production
-migrations remain proposed work.
+production access and production migrations remain proposed work.
 
 To try the database locally, set a private `ISAGENTREADY_POSTGRES_PASSWORD`
 and start `docker compose -f compose.postgres.yml up -d --wait`. Set
@@ -77,35 +76,10 @@ before capture, the job fails instead of evaluating different bytes.
 
 The local processor leases a job for 30 seconds and can reclaim an expired
 lease up to three total claims. Completion and report insertion commit
-together. A stale lease cannot complete a job. By default, the processor runs in the same loopback service as the API.
-To run a separate local worker, set `ISAGENTREADY_EXTERNAL_FIXTURE_WORKER=1`
-on the web service and run the following command in another terminal:
-
-```sh
-node src/run-fixture-worker.js test/fixtures/regression-baseline.html
-```
-
-Both processes need `ISAGENTREADY_DATABASE_URL` for the same database and
-must use identical fixture bytes. New submissions stay queued while no
-worker is running. The worker stops claiming jobs on SIGTERM or SIGINT
-and waits for the current job before closing its database connections.
-
-### Local fixture broker
-
-For the broker mode, also set `ISAGENTREADY_FIXTURE_BROKER_TOKEN` on the
-web service and the standalone worker. Use a separate random URL-safe
-token of 32 to 128 characters. On the worker, set
-`ISAGENTREADY_FIXTURE_BROKER_URL` to the IPv4 loopback URL printed by the
-web service and omit `ISAGENTREADY_DATABASE_URL`. The startup command and
-fixture path stay the same. PostgreSQL remains configured on the web
-service. The worker can still run in direct PostgreSQL mode when configured
-with the database URL alone.
-
-The broker uses a separate bearer token for claiming jobs and submitting
-bounded completion results. The current lease must match to commit the
-result. The broker is local to this service. A production broker with
-per-worker credentials, authenticated tenancy, independent egress and live
-URL input remain pending.
+together. A stale lease cannot complete a job. The default processor runs
+inside the loopback service. The service can also expose a private Unix
+socket for separate same-host fixture workers. Authenticated tenancy,
+cross-host workers and live URL scans remain pending.
 
 Set `ISAGENTREADY_API_TOKEN` to a randomly generated URL-safe token of 32 to
 128 characters to require `Authorization: Bearer <token>` on local REST
@@ -124,27 +98,51 @@ Its build context copies only the scanner's pure-JavaScript dependencies
 from that lockfile install and the fixture scanner source. Use
 `bash test/fixture-scanner-docker.sh` to build, isolate and compare a scan.
 
-The Compose job runs one controlled static fixture with no external
-network interfaces, no database credentials, read-only fixture input and
-a separate output mount. This independently exercises a closed network
-boundary for fixture scans.
+The standalone Compose job runs one controlled static fixture with no
+external network interfaces, no database credentials, read-only fixture
+input and a separate output mount.
 
-To use this scanner for queued local captures, build the image with
-`bash test/fixture-scanner-docker.sh`, then run the standalone worker
-with `--docker` after the fixture path. Use a non-root account with access
-to the local Docker daemon. The web service uses the same
-`ISAGENTREADY_EXTERNAL_FIXTURE_WORKER=1` setting described above.
+For a queued fixture scan on a Linux Docker host, run the PostgreSQL-backed
+loopback service with `ISAGENTREADY_BROKER_SOCKET` set. The broker keeps
+database access in the service and exposes only claim and finish operations
+over a socket with mode 0600 in an owner-only directory. Use the service
+and Docker commands from separate terminals with the same `worker_dir`.
 
-The host worker claims jobs, checks each fixture fingerprint and stages
-only the matching bytes in a temporary read-only input mount. The
-container receives no database configuration and returns a bounded JSON
-report through a separate output mount. A container failure fails the
-scan. The host worker needs Docker access and can use either the local broker or direct PostgreSQL access. This mode
-covers static local fixtures. Browser sandboxing and live-URL egress
-controls require separate verification.
+```bash
+worker_dir=$(mktemp -d)
+cp test/fixtures/regression-baseline.html "$worker_dir/fixture.html"
+ISAGENTREADY_BROKER_SOCKET="$worker_dir/worker.sock" \
+  node src/serve-fixture.js "$worker_dir/fixture.html" reports
+```
 
-Run `ISAGENTREADY_TEST_DOCKER_CAPTURE=1 bash test/postgres-docker.sh` with
-the scanner image built to exercise the API-to-container flow used in CI.
+Submit fixture scans to the printed loopback address. Build the worker
+image and start it in continuous mode to process queued and future jobs.
+
+```bash
+docker build -f Dockerfile.fixture-scanner -t isagentready-fixture-scanner:local .
+docker run --rm --stop-timeout 15 --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --memory 256m --cpus 1 --pids-limit 64 \
+  --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$worker_dir,dst=/worker,readonly" \
+  isagentready-fixture-scanner:local \
+  /app/src/run-brokered-fixture.js /worker/worker.sock /worker/fixture.html --watch
+```
+
+With `--watch`, one process holds at most one active job and polls every
+500 ms when idle. After a broker error, retries start at 500 ms and back
+off to at most eight seconds. Logs report failure and recovery transitions
+without including report contents. SIGINT and SIGTERM interrupt idle or
+retry waits and let a claim already in progress finish within its lease.
+Stop the worker before stopping the broker to allow active results to be
+saved. Omit `--watch` to process one claim and exit with one JSON outcome.
+
+The operator controls the number of workers. The local socket is a
+capability for trusted same-host workers with a fixed regular fixture file.
+Each broker accepts one claim and up to two finish requests in flight.
+Excess requests receive 503. A worker can retry the same finish twice
+after a busy response. Each retry uses the original lease and result.
+Cross-host scheduling, production browser isolation, live URL egress and
+production load validation remain pending.
 
 Cancel a queued or running fixture scan with `DELETE /v1/scans/{id}`.
 The response is 200 with state `cancelled`, including repeated cancellation.
@@ -186,16 +184,119 @@ The current local fixture slice caps queued and running jobs together
 submissions above capacity return 503 with `Retry-After`; accepted
 idempotency keys remain replayable. Local
 `GET /v1/reports/{id}/preview` returns only the fixed report projection.
-It uses the existing local access boundary. Public gateway deployment,
-tenant-scoped preview access, paid entitlements, payment integration,
+It uses the configured local access boundary. Public gateway deployment,
+customer sign-in and payment-backed entitlements,
 separate feature workers and production load validation remain pending.
 Any payment action requires explicit owner approval.
 
-The local PostgreSQL service now gives submission transactions a dedicated
-two-connection pool. Report and status queries, cancellation and worker
-bookkeeping use the separate four-connection pool. A local server admits
-at most eight concurrent submission requests, including those waiting to
-read the fixture or acquire a database connection. Excess submissions
-receive 503 with `Retry-After`. Together with the shared queue cap this
-bounds local admission work. Both pools still share one database, and
-production traffic limits and database capacity require load testing.
+Each local PostgreSQL service can open up to eight connections across
+three pools. Scan submission uses two connections, worker claims and
+completions use two, and report and status access and cancellation use
+four. A local server admits at most eight concurrent submission requests,
+including those waiting to read the fixture or acquire a connection.
+Excess submissions receive 503 with `Retry-After`. All three pools share
+one database. Plan connection capacity for all service instances and
+measure production traffic limits with load testing.
+
+### Local report access grants
+
+Set `ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT=1` on the PostgreSQL-backed
+fixture service to exercise the report access policy. In this mode,
+`GET /reports/{id}` shows a preview until the report has a stored grant.
+The JSON preview remains available through `GET /v1/reports/{id}/preview`.
+Full REST responses and downloads return 403 for locked reports.
+Comparisons require a grant for both reports. The service uses the same
+saved assessment and findings before and after a grant.
+
+From a trusted local shell configured with the same
+`ISAGENTREADY_DATABASE_URL`, run
+`node src/grant-fixture-report.js <report-id>` to open the full report.
+Repeated grants for the same report are safe. PostgreSQL links grants to
+saved report IDs and the full read checks the grant in the same query.
+The backup and restore drill verifies the grant records alongside reports
+and jobs. This is a single-operator mode. Grants are currently per report,
+and account ownership, tenant isolation and purchase verification remain
+production requirements. Default loopback mode retains its existing
+operator access for unscoped reports.
+
+### Local workspace REST access
+
+Set `ISAGENTREADY_WORKSPACE_TOKENS` on the PostgreSQL fixture service to
+a JSON object mapping stable workspace IDs to distinct, randomly generated
+bearer tokens. IDs use 1 to 64 lowercase letters, digits, hyphens and
+underscores and start with a letter or digit. Tokens use the same URL-safe
+format as the existing operator token. Keep all credentials out of Git.
+
+In workspace mode, a workspace token authenticates scan submission, scan
+status, cancellation, report previews and full report reads. The workspace
+comes from the authenticated token. Idempotency keys are unique within a
+workspace and the global queue capacity still applies across workspaces.
+Scans and reports owned by other workspaces return 404. The worker preserves
+ownership when it saves a report. Full report access requires both ownership
+and a stored grant. The optional operator token remains separate and can
+access only the queue monitoring route in this mode.
+
+Workspace mode serves the REST API only. The loopback browser routes,
+including downloads and comparisons, remain available in default mode for
+unscoped records. Schema upgrades keep existing records in that original
+scope. Update every service instance against a shared database before
+enabling workspaces. Pre-upgrade binaries do not filter reads by workspace.
+This mode exercises tenant boundaries with operator-managed tokens. It does
+not provide customer sign-in, token rotation workflows or per-workspace quotas.
+
+### Local queue monitoring
+
+In PostgreSQL mode, `GET /v1/ops/queue` requires the configured
+`ISAGENTREADY_API_TOKEN` as `Authorization: Bearer <token>`. The response
+is a non-cacheable aggregate snapshot without job IDs or report contents.
+The route is disabled when a token or durable queue is absent.
+
+| Field | Meaning |
+| --- | --- |
+| `queue.queued` and `queue.running` | Shared database counts by active state. Running includes leases that have expired and still await recovery. |
+| `queue.expiredLeases` | Running jobs with a lease deadline at or before the database snapshot time. |
+| `queue.oldestQueuedAgeSeconds` | Whole seconds since the oldest queued job was submitted, or `null` when no job is queued. |
+| `queue.capacity` | The configured limit for queued and running jobs combined. |
+| `broker.claim` and `broker.finish` | Local in-flight count, limit and cumulative capacity rejections since the broker started. `broker` is `null` in in-process worker mode. |
+
+The service accepts one metrics read at a time. Concurrent requests get
+503 with `Retry-After: 1`. The database supplies the queue snapshot and
+the current process supplies the broker counters. In a multi-instance
+setup, collect broker counters per instance and avoid summing the shared
+queue counts. History, alerting and production traffic validation remain
+separate work.
+
+### Reproducible overload test
+
+Run `bash test/postgres-docker.sh` to exercise the load test alongside the
+other automated checks. To rerun just this scenario, point
+`ISAGENTREADY_TEST_DATABASE_URL` at a disposable local PostgreSQL instance
+with a role that can create a database, then run
+`node --test test/fixture-load.test.js`. The case creates and removes its
+own test database. Both API instances bind to IPv4 loopback and share a
+queue capped at 12. The workload uses the repository's static fixture.
+
+The test pauses its in-process fixture worker, then issues 96 submissions
+and 48 reads across the two API instances. It verifies 12 distinct
+admissions, 84 retryable rejections, successful status and preview reads,
+and an idempotent replay routed to the other instance. It restarts the
+worker, verifies a persisted report for every admitted job, and confirms
+that a new scan can complete after recovery.
+
+The test prints p50, p95 and maximum elapsed milliseconds for accepted
+and rejected submissions, preview reads, status reads and drain time.
+Drain time starts when processing resumes and includes the status-poll
+interval. These measurements describe a finite loopback burst with an
+in-process worker. The separate Docker integration covers the isolated
+worker. Production gateway, multi-host and sustained load measurements
+still require a representative environment.
+
+### Agency report access
+
+The single-operator browser workflow offers standalone HTML reports,
+remediation worklists, agent repair handoffs, and before-and-after
+verification exports. When report entitlements are enabled, each
+full report export checks its report grant. Comparison and verification
+exports require grants for both reports. Workspace-token mode continues
+to expose the workspace-scoped REST API. The bundled browser sample
+uses synthetic fixtures and does not read saved reports.

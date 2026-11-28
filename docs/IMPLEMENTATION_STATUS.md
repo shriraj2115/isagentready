@@ -705,6 +705,162 @@ eight submissions complete after the lock is released.
 All 78 tests and the restore drill passed locally using PostgreSQL 17
 Alpine. Hosted CI was skipped while billing remained unverified.
 
+## Separate fixture worker on a private socket
+
+The PostgreSQL-backed fixture service can broker work to a separate
+process over an owner-only Unix socket. The worker leases one queued scan,
+checks the fixture fingerprint and submits a bounded result. The service
+validates the result and uses the existing atomic completion check to
+publish a report only while the lease is active.
+
+The component test checks socket permissions, request validation and
+stale lease rejection. The end-to-end test starts the loopback service,
+submits a scan through REST and completes it in a read-only Docker worker
+with networking disabled and no database credentials. It also checks the
+saved score, an empty queue, a fixture changed after submission and socket
+removal on graceful service shutdown.
+
+All 80 tests passed with PostgreSQL 17 Alpine, with 96.99% line coverage
+and 91.46% branch coverage. The report and job restore drill passed.
+Hosted CI was skipped while billing remained unverified. The local broker
+supports trusted same-host fixture workers. Continuous scheduling,
+cross-host workers and live URL egress still need implementation and
+validation.
+
+## Continuous isolated fixture processing
+
+The Docker worker can now keep consuming queued fixture jobs with
+`--watch`. Each worker processes one job at a time, polls every half second
+when idle and backs off to at most eight seconds after broker failures.
+SIGINT and SIGTERM stop new claims and let an active claim finish. The
+existing one-shot worker remains available for manual runs.
+
+The component test verifies retry delays, recovery, idle polling and
+shutdown while a report result is in flight. The REST and PostgreSQL
+integration test uses one network-disabled Docker worker to produce three
+distinct reports, including a job submitted after the initial queue drains.
+It checks that the container shuts down cleanly and that each report can
+be retrieved independently.
+
+All 81 tests passed locally with PostgreSQL 17 Alpine. Line coverage was
+96.80% and branch coverage was 90.87%. The report and job restore drill
+passed. The standalone Docker smoke test confirmed scanner isolation and
+found no report differences from the native run. Hosted CI was skipped
+while billing remained unverified. The
+operator chooses the number of same-host workers. Cross-host scheduling,
+live URL egress and production load validation remain pending.
+
+## Reserve database capacity for worker bookkeeping
+
+Worker claims and completions now use a dedicated two-connection
+PostgreSQL pool. This brings the per-instance maximum to eight connections
+across the worker, submission and report pools. The fixture broker admits
+one claim and two finish requests concurrently. It returns 503 at capacity,
+and the worker can retry a busy finish twice without redoing the scan.
+
+Component tests verified independent broker limits, capacity recovery and
+retries with the original lease and report. A PostgreSQL test blocked both
+worker connections while report preview and scan status still returned 200.
+After the lock cleared, concurrent finish attempts saved one report.
+
+All 84 tests passed locally with PostgreSQL 17 Alpine, including the
+isolated Docker worker integration. Line coverage was 96.82% and branch
+coverage was 90.82%. The database restore drill passed. Hosted CI was
+skipped while billing remained unverified. Production load limits and
+shared database capacity remain to be measured.
+
+## Protected queue and broker monitoring
+
+The local PostgreSQL service now offers `GET /v1/ops/queue` to operators
+with a configured REST token. It reports queued and running jobs, expired
+leases, oldest queued age and configured capacity. External worker mode
+also reports current broker activity and cumulative capacity rejections.
+Each instance permits one concurrent metrics query and returns a generic
+503 when a second query arrives or collection fails.
+
+Component tests cover authentication, disabled modes, busy and failed
+reads, and broker counters before and after saturation. Real PostgreSQL
+verified that the aggregate excludes terminal jobs and derives waiting age
+and lease expiry from database time. The isolated Docker integration also
+reads the endpoint through the running service.
+
+All 86 tests and the database restore drill passed locally using
+PostgreSQL 17 Alpine. Line coverage was 96.80% and branch coverage was
+90.99%. Hosted CI was skipped while billing remained unverified. Metrics
+history, alerting and production load validation remain pending.
+
+## Repeatable local overload test
+
+The PostgreSQL suite now runs a fixed workload against two loopback API
+instances and one in-process fixture worker. With the worker paused and a
+queue cap of 12, 96 submissions produced exactly 12 admissions and 84
+retryable 503 responses. All 24 report preview reads and all 24 scan
+status reads returned 200 during the burst. Replaying an admitted request
+through the other instance returned the same scan. After the worker
+resumed, all 12 accepted jobs produced readable reports, the queue emptied,
+and a new submission completed.
+
+The recorded PostgreSQL 17 Alpine run measured p95 of 280.2 ms for
+admission, 281.4 ms for rejection, 249.6 ms for previews and 245.1 ms for
+status. The backlog finished within 2.48 seconds after processing resumed,
+including status polling. The test provisions and removes its own database
+so concurrent database tests do not share admission locks with the load test.
+
+All 87 tests passed locally, including the isolated Docker worker
+integration and PostgreSQL report and job restore drill. The timing sample
+is for a local, finite burst using the in-process fixture worker. Sustained
+traffic and production gateway performance remain to be measured. Hosted
+CI was skipped while billing remained unverified.
+
+## Report preview and full report access
+
+The local PostgreSQL service supports an opt-in entitlement policy for
+saved reports. A locked report renders a browser preview and keeps its
+JSON preview available under the existing REST access rules. Full REST
+responses and JSON downloads require a stored per-report grant, and a
+comparison requires grants for both reports. The full read checks access
+in the same database query that reads the report. A trusted local shell
+can grant access idempotently using the report ID.
+
+The PostgreSQL integration verified escaped preview content, blocked full
+responses and downloads, forged entitlement header rejection, comparison
+with both grants, concurrent repeated grants, and access after service
+restart. The backup and restore drill also compared entitlement rows.
+
+All 89 tests passed locally with PostgreSQL 17 Alpine. Coverage was
+96.74% of lines and 90.90% of branches. Hosted CI was skipped while billing
+remained unverified. The entitlement policy currently uses the local
+single-operator model. Account-based permissions and payment verification
+remain pending.
+
+## Workspace ownership for the fixture REST API
+
+The PostgreSQL fixture service can now authenticate separate workspaces
+with operator-managed bearer tokens. Scan submission, status, cancellation
+and report queries use the workspace derived from the credential. Two
+workspaces can reuse an idempotency key independently. Worker completion
+copies ownership from the leased job when it saves the report. Full access
+requires both ownership and a stored grant. The operator credential remains
+separate for queue metrics, and workspace mode serves REST only.
+
+The real PostgreSQL tests verified independent submissions and retries,
+cross-workspace denial even after a grant, owner cancellation, operator
+separation and report ownership after brokered execution. The upgrade test
+migrated old job and report rows into the unscoped operator view and
+verified that the scoped API does not inherit those records.
+
+All 91 tests passed locally with PostgreSQL 17 Alpine, including the
+isolated Docker worker and the database restore drill. Coverage was 96.83%
+of lines and 91.23% of branches. Hosted CI was skipped while billing
+remained unverified. Customer sign-in, managed token lifecycle,
+per-workspace quotas and purchase verification remain pending.
+
+## Integration with the agency workflow
+
+The merged workflow uses the scanner foundation’s Unix-socket broker, workspace
+ownership and report access controls. The older loopback HTTP broker was
+superseded. The following entries record earlier milestones and validation.
+
 ## Separate local fixture worker
 
 The loopback service can queue scans for a standalone fixture worker using
@@ -973,3 +1129,15 @@ are listed separately from matched-page changes.
 The test scanned two versions of a local page set and verified matched
 changes, added and removed pages, duplicate rejection, and exit status.
 All 87 tests and PostgreSQL backup and restore passed with Docker capture.
+
+## Verify the combined agency and scanner workflows
+
+The integrated branch uses the foundation's Unix-socket worker
+broker and workspace-scoped PostgreSQL store. The agency downloads
+use the same access grants as full reports. Tests verified that an
+ungranted report cannot be exported and that both grants are required
+for a comparison or verification download.
+
+All 98 tests and the PostgreSQL restore drill passed. The isolated
+fixture scanner, offline Docker trainer, five controlled benchmark
+suites, and both static report baselines also passed.

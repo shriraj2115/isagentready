@@ -23,3 +23,6 @@ node_modules/**
 !node_modules/parse5/**
 !node_modules/robots-parser/
 !node_modules/robots-parser/**
+!src/run-brokered-fixture.js
+!src/fixture-job-worker.js
+!src/report-integrity.js

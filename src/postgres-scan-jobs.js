@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 export const scanJobSchema = `
   CREATE TABLE IF NOT EXISTS fixture_scan_jobs (
     id uuid PRIMARY KEY,
-    request_key text NOT NULL UNIQUE,
+    workspace_id text NOT NULL DEFAULT '',
+    request_key text NOT NULL,
     fixture_sha256 text NOT NULL,
     state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -14,6 +15,18 @@ export const scanJobSchema = `
   );
   DO $migration$
   BEGIN
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid = 'fixture_scan_jobs'::regclass
+        AND attname = 'workspace_id' AND NOT attisdropped
+    ) THEN
+      ALTER TABLE fixture_scan_jobs ADD COLUMN workspace_id text NOT NULL DEFAULT '';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conrelid = 'fixture_scan_jobs'::regclass
+        AND conname = 'fixture_scan_jobs_request_key_key'
+    ) THEN
+      ALTER TABLE fixture_scan_jobs DROP CONSTRAINT fixture_scan_jobs_request_key_key;
+    END IF;
     IF EXISTS (
       SELECT 1 FROM pg_constraint
       WHERE conrelid = 'fixture_scan_jobs'::regclass
@@ -26,14 +39,17 @@ export const scanJobSchema = `
     END IF;
   END
   $migration$;
-  CREATE INDEX IF NOT EXISTS fixture_scan_jobs_history_idx ON fixture_scan_jobs (created_at DESC, id);
+  CREATE UNIQUE INDEX IF NOT EXISTS fixture_scan_jobs_workspace_key_idx
+    ON fixture_scan_jobs (workspace_id, request_key);
+  CREATE INDEX IF NOT EXISTS fixture_scan_jobs_workspace_history_idx
+    ON fixture_scan_jobs (workspace_id, created_at DESC, id);
   CREATE INDEX IF NOT EXISTS fixture_scan_jobs_ready_idx
     ON fixture_scan_jobs (created_at, id) WHERE state IN ('queued', 'running');
 `;
 
-export function postgresScanJobs(pool, admissionPool, maxPending) {
+export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending }) {
   return {
-    async submit(key, fingerprint) {
+    async submit(key, fingerprint, workspace = '') {
       const client = await admissionPool.connect();
       try {
         await client.query('BEGIN');
@@ -41,8 +57,9 @@ export function postgresScanJobs(pool, admissionPool, maxPending) {
         // cannot get past the shared active-job limit.
         await client.query('SELECT pg_advisory_xact_lock(441906248)');
         const existing = await client.query(`
-          SELECT id, state, fixture_sha256, error_code FROM fixture_scan_jobs WHERE request_key = $1
-        `, [key]);
+          SELECT id, state, fixture_sha256, error_code FROM fixture_scan_jobs
+          WHERE request_key = $1 AND workspace_id = $2
+        `, [key, workspace]);
         let job = existing.rows[0];
         if (!job) {
           const { rows: [capacity] } = await client.query(`
@@ -53,9 +70,9 @@ export function postgresScanJobs(pool, admissionPool, maxPending) {
           `, [maxPending - 1]);
           if (!capacity.full) {
             const inserted = await client.query(`
-              INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256)
-              VALUES ($1, $2, $3) RETURNING id, state, fixture_sha256, error_code
-            `, [randomUUID(), key, fingerprint]);
+              INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256, workspace_id)
+              VALUES ($1, $2, $3, $4) RETURNING id, state, fixture_sha256, error_code
+            `, [randomUUID(), key, fingerprint, workspace]);
             job = inserted.rows[0];
           }
         }
@@ -70,26 +87,42 @@ export function postgresScanJobs(pool, admissionPool, maxPending) {
     },
     async list() {
       const { rows } = await pool.query(
-        'SELECT id, state, created_at FROM fixture_scan_jobs ORDER BY created_at DESC, id LIMIT 20',
+        `SELECT id, state, created_at FROM fixture_scan_jobs
+         WHERE workspace_id = '' ORDER BY created_at DESC, id LIMIT 20`,
       );
       return rows;
     },
-    async status(id) {
+    async status(id, workspace = '') {
       const { rows } = await pool.query(
-        'SELECT id, state, error_code FROM fixture_scan_jobs WHERE id = $1', [id],
+        'SELECT id, state, error_code FROM fixture_scan_jobs WHERE id = $1 AND workspace_id = $2', [id, workspace],
       );
       return rows[0];
     },
-    async cancel(id) {
+    async queueSnapshot() {
+      const { rows: [snapshot] } = await pool.query(`
+        SELECT count(*) FILTER (WHERE state = 'queued')::float8 AS queued,
+          count(*) FILTER (WHERE state = 'running')::float8 AS running,
+          count(*) FILTER (WHERE state = 'running' AND lease_until <= statement_timestamp())::float8
+            AS "expiredLeases",
+          floor(extract(epoch FROM (statement_timestamp() - min(created_at) FILTER (WHERE state = 'queued'))))::float8
+            AS "oldestQueuedAgeSeconds"
+        FROM fixture_scan_jobs WHERE state IN ('queued', 'running')
+      `);
+      if (snapshot.oldestQueuedAgeSeconds !== null) {
+        snapshot.oldestQueuedAgeSeconds = Math.max(0, snapshot.oldestQueuedAgeSeconds);
+      }
+      return { ...snapshot, capacity: maxPending };
+    },
+    async cancel(id, workspace = '') {
       const { rows } = await pool.query(`
         UPDATE fixture_scan_jobs SET state = 'cancelled', lease_id = NULL, lease_until = NULL
-        WHERE id = $1 AND state IN ('queued', 'running')
+        WHERE id = $1 AND workspace_id = $2 AND state IN ('queued', 'running')
         RETURNING id, state, error_code
-      `, [id]);
-      return rows[0] ?? this.status(id);
+      `, [id, workspace]);
+      return rows[0] ?? this.status(id, workspace);
     },
     async claim() {
-      await pool.query(`
+      await workerPool.query(`
         WITH expired AS (
           SELECT id FROM fixture_scan_jobs
           WHERE state = 'running' AND attempts >= 3 AND lease_until <= clock_timestamp()
@@ -99,7 +132,7 @@ export function postgresScanJobs(pool, admissionPool, maxPending) {
         SET state = 'failed', error_code = 'retry-limit', lease_id = NULL, lease_until = NULL
         FROM expired WHERE job.id = expired.id
       `);
-      const { rows } = await pool.query(`
+      const { rows } = await workerPool.query(`
         WITH next_job AS (
           SELECT id FROM fixture_scan_jobs
           WHERE state = 'queued' OR (state = 'running' AND attempts < 3 AND lease_until <= clock_timestamp())
@@ -113,16 +146,16 @@ export function postgresScanJobs(pool, admissionPool, maxPending) {
       return rows[0];
     },
     async finish(job, reportJson, errorCode) {
-      const result = await pool.query(`
+      const result = await workerPool.query(`
         WITH finished AS (
           UPDATE fixture_scan_jobs
           SET state = CASE WHEN $3::text IS NULL THEN 'completed' ELSE 'failed' END,
             error_code = $3, lease_id = NULL, lease_until = NULL
           WHERE id = $1 AND lease_id = $2 AND state = 'running' AND lease_until > clock_timestamp()
-          RETURNING id
+          RETURNING id, workspace_id
         ), stored AS (
-          INSERT INTO scanner_reports (id, report_json)
-          SELECT id, $4 FROM finished WHERE $3 IS NULL
+          INSERT INTO scanner_reports (id, report_json, workspace_id)
+          SELECT id, $4, workspace_id FROM finished WHERE $3 IS NULL
         )
         SELECT id FROM finished
       `, [job.id, job.lease_id, errorCode, reportJson]);
