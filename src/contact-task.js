@@ -4,7 +4,7 @@ import { MAX_DOCUMENT_BYTES } from './static-evidence.js';
 const fixtureOrigin = 'https://fixture.invalid';
 
 /** Static agent baseline for controlled fixtures. Never navigates. */
-function locateLinks(html, labels) {
+function locateLinks(html, labels, base = fixtureOrigin) {
   if (typeof html !== 'string' || Buffer.byteLength(html) > MAX_DOCUMENT_BYTES) {
     throw new RangeError('Expected bounded HTML fixture');
   }
@@ -15,7 +15,7 @@ function locateLinks(html, labels) {
     if (!node) {
       const label = anchor.text.trim().replace(/\s+/g, ' ').toLowerCase();
       if (labels.has(label) && anchor.href?.trim()) {
-        const target = URL.parse(anchor.href, fixtureOrigin);
+        const target = URL.parse(anchor.href, base);
         if (target?.origin === fixtureOrigin && !target.username && !target.password) {
           candidates.add(target.pathname + target.search);
         }
@@ -57,4 +57,8 @@ export function verifyContactTask(html, expectedPath) {
 
 export function verifyPrivacyTask(html, expectedPath) {
   return verifyLinkTask(locateLinks(html, privacyLabels), expectedPath);
+}
+
+export function locatePricingLinks(html, entryPath) {
+  return locateLinks(html, new Set(['pricing', 'plans and pricing', 'view pricing']), new URL(entryPath, fixtureOrigin));
 }

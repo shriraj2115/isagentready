@@ -1,0 +1,8 @@
+{
+  "entryPath": "/shop/",
+  "pages": {
+    "/shop/": "<title>Store</title><a href='plans'>Pricing</a>",
+    "/shop/plans": "<p>USD 49</p><script type='application/ld+json'>{\"@type\":\"Product\",\"offers\":{\"@type\":\"Offer\",\"price\":59,\"priceCurrency\":\"USD\"}}</script>"
+  },
+  "expected": { "price": 49, "priceCurrency": "USD" }
+}

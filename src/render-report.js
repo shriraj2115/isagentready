@@ -31,6 +31,27 @@ function discoveryPanel(discovery) {
 <div class="copy-actions">${reportCopyButton('Copy discovery evidence', brief + '\nSource: alternate links in the HTML head. Destination content unverified.')}</div></section>`;
 }
 
+function pricingJourneyPanel(journey) {
+  if (journey?.version !== 1) return '';
+  const navigation = {
+    'missing-link': 'The reader could not find a supported pricing link label.',
+    'ambiguous-links': 'Multiple pricing destinations matched. The reader stopped before choosing one.',
+    'destination-outside-capture': 'The link was found. Its destination was unavailable in this capture.',
+    'destination-read': 'The reader followed a pricing link and read the captured destination.',
+  };
+  const outcomes = { success: 'Matched the supplied price and currency', mismatch: 'Returned a different price or currency',
+    ambiguous: 'Found conflicting values', missing: 'Could not extract a supported price' };
+  const result = journey.retrieval;
+  const lines = [navigation[journey.navigation],
+    `Matching destinations: ${journey.candidates} · Documents read: ${journey.documentsRead} · Navigation steps completed: ${journey.navigationSteps}`];
+  if (result) lines.push('Page text: ' + outcomes[result.text], 'Product offer in JSON-LD: ' + outcomes[result.structured],
+    'Agreement between readers: ' + result.agreement);
+  return `<section class="panel"><h2>Can a reader find the pricing page and retrieve the right price?</h2>
+<p>Offline replay of supplied pages using a deterministic link reader. The expected answer comes from the capture author.</p>
+${lines.map(line => '<p>' + escapeHtml(line) + '</p>').join('')}
+${reportCopyButton('Copy task evidence', lines.join('\n'))}</section>`;
+}
+
 export function renderReport(report, { reportId, downloadUrl, worklistUrl, worklistCsvUrl, repairHandoffUrl, htmlDownloadUrl, sampleComparisonUrl } = {}) {
   const scopes = new Map([
     ['offline-static-html', 'Local HTML file'],
@@ -87,6 +108,7 @@ ${withheld}
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
 </header>
 ${assessmentSection}
+${pricingJourneyPanel(report.pricingJourney)}
 ${discoveryPanel(report.discovery)}
 ${sampleComparisonUrl ? `<section class="panel" aria-labelledby="sample-rescan">
 <h2 id="sample-rescan">See what the rescan verified</h2>

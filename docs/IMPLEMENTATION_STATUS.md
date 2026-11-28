@@ -1223,3 +1223,6 @@ Updated the local fixture scanner, report history and sample comparison entry po
 
 ### Machine-readable alternate representations
 New single-document reports count head-declared RSS/Atom, JSON/JSON-LD, Markdown and language alternatives. HTML and JSON exports expose the observations without storing link destinations. Declarations are optional, unscored and unverified at the destination. Older reports omit the section. Local test run passed 86 tests with 16 environment-dependent skips.
+
+### Captured pricing navigation and retrieval
+Added an offline task replay from a supplied entry page to one uniquely labeled pricing destination. Reports show navigation cost in documents and steps and evaluate two extraction profiles against an independent expected answer. The example recovered the expected price from text and detected a conflicting structured offer. Live/browser traversal and broad agent validation remain pending. Default suite passed 88 tests with 16 environment-dependent skips. Verified JSON generation and HTML export with the example capture.

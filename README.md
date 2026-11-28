@@ -107,3 +107,6 @@ bash test/trainer-docker.sh
 `npm test` runs the Node suite and skips PostgreSQL-dependent cases when no test database is configured. The PostgreSQL script starts a disposable database, runs the coverage gates, and verifies restoration of scan jobs, reports, and access grants. CI also checks the saved positive and negative fixture baselines.
 
 Public URL scanning and browser-rendered capture require the [security release gates](docs/SECURITY.md), including independent egress controls and verified browser sandboxing. See the [implementation log](docs/IMPLEMENTATION_STATUS.md) for the latest verified milestones and known limitations.
+
+### Replay a pricing retrieval task
+Run `node src/inspect-pricing-journey.js benchmark/pricing-journey.json journey.json`, then `node src/view-report.js journey.json > journey.html`. Open the HTML to inspect the journey. Supply your own capture using the example's entry path, path-to-HTML map and independently confirmed price and currency. The reader follows one uniquely labeled pricing link in the captured site and checks page text and JSON-LD separately. It reports navigation steps and documents read. This English-label profile replays supplied pages offline and does not execute JavaScript.
