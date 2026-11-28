@@ -1,5 +1,14 @@
-# Status at handoff
-Design only. No source implementation, tests, repository inspection, deployment or billing performed by this handoff. No patent filed, verified benchmark, validated pricing, domain ownership or hosting capacity established. Repository visibility unverified. First action: inspect private repository and existing files, merge context without overwriting, establish threat model and implement milestone 1. Maintain dated entries with actual changes, test commands/results, known issues and decisions. Create additional detailed docs (API, data retention, ADRs, invention register, scoring changelog, protocol registry, unit economics) as implementation progresses.
+# Implementation status
+
+The local scanner, reports and controlled benchmarks are implemented. The owner identifies the repository as public. Visibility references in dated entries describe the repository at the time. Public deployment, public URL scanning and live billing remain gated.
+
+## Contents
+
+- [Scanner foundation](#2026-11-25--scanner-foundation)
+- [HTTP transport](#http-transport-foundation)
+- [Workspace scan queue limits](#workspace-scan-queue-limits)
+- [Node runtime and baseline](#node-runtime-and-baseline)
+- [License decision](#license-decision)
 
 ## 2026-11-25 — Scanner foundation
 
@@ -1243,3 +1252,6 @@ Added root SECURITY.md with private reporting guidance and a fallback contact re
 
 ### License decision
 The owner selected the unlicensed option. Verified both root npm metadata entries declare UNLICENSED. Third-party package license entries are preserved.
+
+### Public repository guidance
+Updated contributor guidance and the current status summary following the owner's confidentiality decision. Verified the dated history up to this entry is byte-identical to the prior revision.
