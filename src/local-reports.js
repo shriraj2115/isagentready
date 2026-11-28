@@ -244,6 +244,9 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
           ...(job.error_code && { error: job.error_code }),
         });
       } catch (error) {
+        if (error.code === 'WORKSPACE_MONTHLY_QUOTA') {
+          return json(429, { error: 'workspace-monthly-scan-quota', resetsAt: error.resetsAt });
+        }
         if (error.code === 'WORKSPACE_QUEUE_FULL') {
           response.setHeader('retry-after', '5');
           return json(429, { error: 'workspace-queue-full' });

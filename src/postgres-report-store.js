@@ -11,7 +11,26 @@ function reportPool(connectionString, max) {
   return pool;
 }
 
-export async function postgresReportStore(connectionString, { maxPending = 100, maxPendingPerWorkspace = 10, maxRequestsPerMinute = 60 } = {}) {
+function parseMonthlyLimits(config) {
+  const invalid = () => new Error('Workspace monthly scan limits must be a JSON object with positive integer values');
+  let limits;
+  try {
+    limits = JSON.parse(config);
+  } catch {
+    throw invalid();
+  }
+  if (!limits || typeof limits !== 'object' || Array.isArray(limits)) throw invalid();
+  const entries = Object.entries(limits);
+  for (const [workspace, limit] of entries) {
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(workspace) ||
+        !Number.isSafeInteger(limit) || limit < 1) throw invalid();
+  }
+  return new Map(entries);
+}
+
+export async function postgresReportStore(connectionString, {
+  maxPending = 100, maxPendingPerWorkspace = 10, maxRequestsPerMinute = 60, monthlyScanLimits = '{}',
+} = {}) {
   if (!Number.isSafeInteger(maxPending) || maxPending < 1) {
     throw new Error('Scan queue limit must be a positive integer');
   }
@@ -21,6 +40,7 @@ export async function postgresReportStore(connectionString, { maxPending = 100, 
   if (!Number.isSafeInteger(maxRequestsPerMinute) || maxRequestsPerMinute < 1) {
     throw new Error('Workspace scan request limit must be a positive integer');
   }
+  const monthlyLimits = parseMonthlyLimits(monthlyScanLimits);
   const pool = reportPool(connectionString, 4);
   try {
     await pool.query(`
@@ -67,7 +87,7 @@ export async function postgresReportStore(connectionString, { maxPending = 100, 
     return Buffer.from(row.report_json, 'utf8');
   }
   return {
-    jobs: postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace, maxRequestsPerMinute }),
+    jobs: postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace, maxRequestsPerMinute, monthlyLimits }),
     async list() {
       const { rows } = await pool.query(
         `SELECT id, saved_at AS saved FROM scanner_reports

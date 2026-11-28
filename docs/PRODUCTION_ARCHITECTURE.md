@@ -335,3 +335,21 @@ ID when accepted. At the request limit the API returns HTTP 429
 with `workspace-scan-rate-limited` and a conservative 60-second
 `Retry-After`. Status and report reads use their existing paths.
 The pending-job limits still apply separately.
+
+### Workspace monthly scan quotas
+
+Set `ISAGENTREADY_WORKSPACE_MONTHLY_SCAN_LIMITS` to a JSON object mapping
+workspace IDs to positive integer limits. For example,
+`{"example-workspace":100}` allows 100 new scan jobs per UTC calendar
+month for that workspace. Use the same configuration across API
+instances. Unlisted workspaces have no monthly quota.
+
+The PostgreSQL admission transaction counts new jobs once. Cancellation,
+failure and worker retries do not refund or add usage. An accepted
+idempotency key still identifies its original job. The separate request
+rate limit still applies to replays. Exhaustion returns HTTP 429 with
+`workspace-monthly-scan-quota` and the UTC `resetsAt` timestamp. Status
+and report reads remain available.
+
+This configuration is operator managed. It can carry limits assigned
+to plans once billing is integrated.

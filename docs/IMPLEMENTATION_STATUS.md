@@ -1182,3 +1182,13 @@ idempotency keys intact. The two-instance test verified a shared limit,
 separate capacity for another workspace, continued status access, and
 recovery after the window expires. All 100 tests and PostgreSQL backup
 and restore passed.
+
+## Enforce monthly workspace scan quotas
+
+Operators can configure positive per-workspace limits for new jobs
+per UTC calendar month. The existing PostgreSQL admission transaction
+enforces the limit across API instances. Idempotent replays retain the
+original job, and cancelled jobs still count. The concurrency test
+verified a single admission at the limit, workspace isolation, HTTP
+429 with the reset timestamp, and admission in a new period. All
+101 tests and PostgreSQL backup and restore passed.

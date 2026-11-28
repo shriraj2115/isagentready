@@ -54,7 +54,7 @@ export const scanJobSchema = `
     ON fixture_scan_jobs (workspace_id) WHERE state IN ('queued', 'running');
 `;
 
-export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace, maxRequestsPerMinute }) {
+export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace, maxRequestsPerMinute, monthlyLimits }) {
   return {
     async takeWorkspaceSubmission(workspace) {
       const { rowCount } = await admissionPool.query(`
@@ -77,7 +77,7 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, 
       const client = await admissionPool.connect();
       try {
         await client.query('BEGIN');
-        // Both limits share one admission transaction across API instances.
+        // Queue capacity and monthly usage share one transaction across API instances.
         await client.query('SELECT pg_advisory_xact_lock(441906248)');
         const existing = await client.query(`
           SELECT id, state, fixture_sha256, error_code FROM fixture_scan_jobs
@@ -100,10 +100,34 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, 
             throw Object.assign(new Error('Workspace scan queue is full'), { code: 'WORKSPACE_QUEUE_FULL' });
           }
           if (!capacity.full) {
+            let admittedAt = null;
+            const monthlyLimit = monthlyLimits.get(workspace);
+            if (monthlyLimit !== undefined) {
+              const { rows: [usage] } = await client.query(`
+                WITH period AS (
+                  SELECT date_trunc('month', statement_timestamp() AT TIME ZONE 'UTC') AS start_utc
+                )
+                SELECT statement_timestamp()::text AS admitted_at,
+                  ((start_utc + interval '1 month') AT TIME ZONE 'UTC') AS resets_at,
+                  EXISTS (
+                    SELECT 1 FROM fixture_scan_jobs
+                    WHERE workspace_id = $1 AND created_at >= start_utc AT TIME ZONE 'UTC'
+                    OFFSET $2 LIMIT 1
+                  ) AS full
+                FROM period
+              `, [workspace, monthlyLimit - 1]);
+              if (usage.full) {
+                throw Object.assign(new Error('Workspace monthly scan quota exhausted'), {
+                  code: 'WORKSPACE_MONTHLY_QUOTA', resetsAt: usage.resets_at,
+                });
+              }
+              admittedAt = usage.admitted_at;
+            }
             const inserted = await client.query(`
-              INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256, workspace_id)
-              VALUES ($1, $2, $3, $4) RETURNING id, state, fixture_sha256, error_code
-            `, [randomUUID(), key, fingerprint, workspace]);
+              INSERT INTO fixture_scan_jobs (id, request_key, fixture_sha256, workspace_id, created_at)
+              VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, clock_timestamp()))
+              RETURNING id, state, fixture_sha256, error_code
+            `, [randomUUID(), key, fingerprint, workspace, admittedAt]);
             job = inserted.rows[0];
           }
         }

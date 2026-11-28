@@ -41,6 +41,7 @@ try {
   if (brokerSocket && !connection) throw new Error('Fixture broker requires PostgreSQL');
   store = connection ? await postgresReportStore(connection, {
     maxPending: maxPending === undefined ? undefined : Number(maxPending),
+    monthlyScanLimits: process.env.ISAGENTREADY_WORKSPACE_MONTHLY_SCAN_LIMITS,
     maxRequestsPerMinute: maxRequestsPerMinute === undefined ? undefined : Number(maxRequestsPerMinute),
     maxPendingPerWorkspace: maxPendingPerWorkspace === undefined ? undefined : Number(maxPendingPerWorkspace),
   }) : undefined;

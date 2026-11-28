@@ -1074,3 +1074,62 @@ test('shares workspace submission rate limits across API instances and renews ex
   assert.equal(resumed.status, 202);
   assert.equal(resumed.body.id, first.body.id);
 });
+
+test('charges new workspace jobs once per UTC month across API instances', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connection = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  await assert.rejects(postgresReportStore(connection, { monthlyScanLimits: '{"quota-alpha":0}' }), /positive integer/);
+  const options = { monthlyScanLimits: '{"quota-alpha":1}' };
+  const first = await postgresReportStore(connection, options);
+  t.after(() => first.close());
+  const second = await postgresReportStore(connection, options);
+  t.after(() => second.close());
+  const admin = new pg.Client({ connectionString: connection });
+  await admin.connect();
+  t.after(() => admin.end());
+  const fixture = 'test/fixtures/regression-baseline.html';
+  const { loadJobFixture } = await import('../src/fixture-job-worker.js');
+  const { fingerprint } = await loadJobFixture(fixture);
+  const workspace = 'quota-alpha';
+  const attempts = await Promise.allSettled([
+    first.jobs.submit('monthly-first', fingerprint, workspace),
+    second.jobs.submit('monthly-second', fingerprint, workspace),
+  ]);
+  const accepted = attempts.findIndex(({ status }) => status === 'fulfilled');
+  assert.notEqual(accepted, -1);
+  assert.equal(attempts[1 - accepted].reason.code, 'WORKSPACE_MONTHLY_QUOTA');
+  const { id } = attempts[accepted].value;
+  const key = ['monthly-first', 'monthly-second'][accepted];
+  assert.equal((await first.jobs.cancel(id, workspace)).state, 'cancelled');
+  assert.equal((await second.jobs.submit(key, fingerprint, workspace)).id, id);
+
+  const token = 'quota-alpha-testing-credential-123';
+  const server = createLocalReportServer({
+    store: second, fixture, workspaceTokens: JSON.stringify({ [workspace]: token }),
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const blocked = await fetch(origin + '/v1/scans', {
+    method: 'POST', headers: { authorization: 'Bearer ' + token, 'idempotency-key': 'monthly-blocked' },
+  });
+  assert.equal(blocked.status, 429);
+  const result = await blocked.json();
+  assert.equal(result.error, 'workspace-monthly-scan-quota');
+  assert.match(result.resetsAt, /^\d{4}-\d{2}-01T00:00:00\.000Z$/);
+
+  const other = await second.jobs.submit('monthly-other', fingerprint, 'quota-beta');
+  assert.equal((await first.jobs.cancel(other.id, 'quota-beta')).state, 'cancelled');
+  await admin.query(`
+    UPDATE fixture_scan_jobs SET created_at = date_trunc('month', now(), 'UTC') - interval '1 second'
+    WHERE id = $1
+  `, [id]);
+  const resumed = await second.jobs.submit('monthly-resumed', fingerprint, workspace);
+  assert.ok(resumed.id);
+  assert.equal((await first.jobs.cancel(resumed.id, workspace)).state, 'cancelled');
+});
