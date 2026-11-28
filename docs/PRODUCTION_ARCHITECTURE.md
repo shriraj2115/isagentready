@@ -320,3 +320,18 @@ use the same workspace bearer token as normal report reads. The
 verification endpoint requires distinct IDs and full access to both
 reports. A locked report yields 403 with its preview URL. Reports
 owned by another workspace yield 404. Supply a rescan of the same page.
+
+### Workspace scan request rate
+
+Each workspace can make 60 authenticated, well-formed scan POST
+requests per one-minute window by default. Set
+`ISAGENTREADY_MAX_SCAN_REQUESTS_PER_MINUTE` to a positive integer
+and use the same value on all API instances. PostgreSQL tracks a
+shared window per workspace. The rate check runs before fixture
+I/O and queue admission.
+
+Replays consume request capacity while retaining their original job
+ID when accepted. At the request limit the API returns HTTP 429
+with `workspace-scan-rate-limited` and a conservative 60-second
+`Retry-After`. Status and report reads use their existing paths.
+The pending-job limits still apply separately.

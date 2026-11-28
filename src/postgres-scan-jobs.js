@@ -39,6 +39,11 @@ export const scanJobSchema = `
     END IF;
   END
   $migration$;
+  CREATE TABLE IF NOT EXISTS fixture_workspace_scan_rate (
+    workspace_id text PRIMARY KEY,
+    window_started_at timestamptz NOT NULL,
+    request_count bigint NOT NULL
+  );
   CREATE UNIQUE INDEX IF NOT EXISTS fixture_scan_jobs_workspace_key_idx
     ON fixture_scan_jobs (workspace_id, request_key);
   CREATE INDEX IF NOT EXISTS fixture_scan_jobs_workspace_history_idx
@@ -49,8 +54,25 @@ export const scanJobSchema = `
     ON fixture_scan_jobs (workspace_id) WHERE state IN ('queued', 'running');
 `;
 
-export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace }) {
+export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace, maxRequestsPerMinute }) {
   return {
+    async takeWorkspaceSubmission(workspace) {
+      const { rowCount } = await admissionPool.query(`
+        INSERT INTO fixture_workspace_scan_rate AS rate (workspace_id, window_started_at, request_count)
+        VALUES ($1, statement_timestamp(), 1)
+        ON CONFLICT (workspace_id) DO UPDATE
+        SET window_started_at = CASE
+              WHEN rate.window_started_at <= statement_timestamp() - interval '1 minute'
+              THEN statement_timestamp() ELSE rate.window_started_at END,
+            request_count = CASE
+              WHEN rate.window_started_at <= statement_timestamp() - interval '1 minute'
+              THEN 1 ELSE rate.request_count + 1 END
+        WHERE rate.window_started_at <= statement_timestamp() - interval '1 minute'
+          OR rate.request_count < $2::bigint
+        RETURNING 1
+      `, [workspace, maxRequestsPerMinute]);
+      return rowCount === 1;
+    },
     async submit(key, fingerprint, workspace = '') {
       const client = await admissionPool.connect();
       try {

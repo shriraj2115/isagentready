@@ -1171,3 +1171,14 @@ isolated Docker worker and database restore drill. Coverage was 96.94% of
 lines and 91.36% of branches. Hosted CI was skipped while billing remained
 unverified. Request-rate controls and plan-based usage budgets remain
 pending.
+
+## Limit workspace scan request rates
+
+The workspace API now defaults to 60 authenticated scan submissions
+per minute per workspace. PostgreSQL shares the window across service
+instances. The rate limit counts valid replays, returns a separate 429
+error with a retry hint, and leaves existing queued jobs and their
+idempotency keys intact. The two-instance test verified a shared limit,
+separate capacity for another workspace, continued status access, and
+recovery after the window expires. All 100 tests and PostgreSQL backup
+and restore passed.

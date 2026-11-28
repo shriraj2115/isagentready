@@ -1010,3 +1010,67 @@ test('hands a queued scan to a separate worker over the private broker', {
   assert.deepEqual(await closed, [0, null]);
   await assert.rejects(stat(socket), { code: 'ENOENT' });
 });
+
+test('shares workspace submission rate limits across API instances and renews expired windows', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 12000,
+}, async (t) => {
+  const { default: pg } = await import('pg');
+  const { postgresReportStore } = await import('../src/postgres-report-store.js');
+  const connection = process.env.ISAGENTREADY_TEST_DATABASE_URL;
+  await assert.rejects(postgresReportStore(connection, { maxRequestsPerMinute: 0 }), /positive integer/);
+  const stores = [];
+  const servers = [];
+  const accepted = [];
+  const tokens = { 'rate-alpha': 'rate-alpha-testing-credential-123', 'rate-beta': 'rate-beta-testing-credential-123' };
+  t.after(async () => {
+    await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+    await Promise.all(accepted.map(({ id, workspace }) => stores[0].jobs.cancel(id, workspace)));
+    await Promise.all(stores.map((store) => store.close()));
+  });
+  for (let index = 0; index < 2; index++) {
+    const store = await postgresReportStore(connection, { maxRequestsPerMinute: 2 });
+    stores.push(store);
+    const server = createLocalReportServer({
+      store, fixture: 'test/fixtures/regression-baseline.html', workspaceTokens: JSON.stringify(tokens),
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    servers.push(server);
+  }
+  const origin = (index) => 'http://127.0.0.1:' + servers[index].address().port;
+  const alpha = 'rate-alpha';
+  const beta = 'rate-beta';
+  function headers(workspace) {
+    return { authorization: 'Bearer ' + tokens[workspace] };
+  }
+  async function submit(index, workspace, key) {
+    const response = await fetch(origin(index) + '/v1/scans', {
+      method: 'POST', headers: { ...headers(workspace), 'idempotency-key': key },
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = await response.json();
+    if (response.status === 202) accepted.push({ id: body.id, workspace });
+    return { status: response.status, retry: response.headers.get('retry-after'), body };
+  }
+
+  const first = await submit(0, alpha, 'same-key');
+  assert.equal(first.status, 202);
+  const replay = await submit(1, alpha, 'same-key');
+  assert.equal(replay.status, 202);
+  assert.equal(replay.body.id, first.body.id);
+  assert.deepEqual(await submit(0, alpha, 'same-key'),
+    { status: 429, retry: '60', body: { error: 'workspace-scan-rate-limited' } });
+  assert.equal((await submit(1, beta, 'same-key')).status, 202);
+  const status = await fetch(origin(1) + '/v1/scans/' + first.body.id, { headers: headers(alpha) });
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).state, 'queued');
+
+  const admin = new pg.Client({ connectionString: connection });
+  await admin.connect();
+  t.after(() => admin.end());
+  await admin.query("UPDATE fixture_workspace_scan_rate SET window_started_at = clock_timestamp() - interval '1 minute' WHERE workspace_id = $1", [alpha]);
+  const resumed = await submit(1, alpha, 'same-key');
+  assert.equal(resumed.status, 202);
+  assert.equal(resumed.body.id, first.body.id);
+});

@@ -33,6 +33,7 @@ try {
   const brokerSocket = process.env.ISAGENTREADY_BROKER_SOCKET;
   const maxPending = process.env.ISAGENTREADY_MAX_PENDING_SCANS;
   const maxPendingPerWorkspace = process.env.ISAGENTREADY_MAX_PENDING_PER_WORKSPACE;
+  const maxRequestsPerMinute = process.env.ISAGENTREADY_MAX_SCAN_REQUESTS_PER_MINUTE;
   const entitlementMode = process.env.ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT ?? '0';
   if (entitlementMode !== '0' && entitlementMode !== '1') {
     throw new Error('Set ISAGENTREADY_REQUIRE_REPORT_ENTITLEMENT to 0 or 1');
@@ -40,6 +41,7 @@ try {
   if (brokerSocket && !connection) throw new Error('Fixture broker requires PostgreSQL');
   store = connection ? await postgresReportStore(connection, {
     maxPending: maxPending === undefined ? undefined : Number(maxPending),
+    maxRequestsPerMinute: maxRequestsPerMinute === undefined ? undefined : Number(maxRequestsPerMinute),
     maxPendingPerWorkspace: maxPendingPerWorkspace === undefined ? undefined : Number(maxPendingPerWorkspace),
   }) : undefined;
   if (!store) await mkdir(directory, { recursive: true, mode: 0o700 });

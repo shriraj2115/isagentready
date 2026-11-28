@@ -11,12 +11,15 @@ function reportPool(connectionString, max) {
   return pool;
 }
 
-export async function postgresReportStore(connectionString, { maxPending = 100, maxPendingPerWorkspace = 10 } = {}) {
+export async function postgresReportStore(connectionString, { maxPending = 100, maxPendingPerWorkspace = 10, maxRequestsPerMinute = 60 } = {}) {
   if (!Number.isSafeInteger(maxPending) || maxPending < 1) {
     throw new Error('Scan queue limit must be a positive integer');
   }
   if (!Number.isSafeInteger(maxPendingPerWorkspace) || maxPendingPerWorkspace < 1) {
     throw new Error('Workspace scan queue limit must be a positive integer');
+  }
+  if (!Number.isSafeInteger(maxRequestsPerMinute) || maxRequestsPerMinute < 1) {
+    throw new Error('Workspace scan request limit must be a positive integer');
   }
   const pool = reportPool(connectionString, 4);
   try {
@@ -64,7 +67,7 @@ export async function postgresReportStore(connectionString, { maxPending = 100, 
     return Buffer.from(row.report_json, 'utf8');
   }
   return {
-    jobs: postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace }),
+    jobs: postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace, maxRequestsPerMinute }),
     async list() {
       const { rows } = await pool.query(
         `SELECT id, saved_at AS saved FROM scanner_reports

@@ -140,7 +140,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
   }
   const expected = apiToken === undefined ? null : hash('Bearer ' + apiToken);
   const workspaces = workspaceCredentials(workspaceTokens, expected);
-  if (workspaces && (!store.jobs || typeof store.readEntitled !== 'function')) {
+  if (workspaces && (typeof store.jobs?.takeWorkspaceSubmission !== 'function' || typeof store.readEntitled !== 'function')) {
     throw new Error('Workspace tokens require the PostgreSQL store');
   }
   let submissionsInFlight = 0;
@@ -150,6 +150,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     if (submissionsInFlight >= 8) return {};
     submissionsInFlight++;
     try {
+      if (workspace && !await store.jobs.takeWorkspaceSubmission(workspace)) return { rateLimited: true };
       const { fingerprint } = await loadJobFixture(fixture);
       return { fingerprint, job: await store.jobs.submit(key, fingerprint, workspace) };
     } finally {
@@ -215,6 +216,10 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
             return json(400, { error: 'invalid-scan-request' });
           }
           const admitted = await submitFixture(key, workspace);
+          if (admitted.rateLimited) {
+            response.setHeader('retry-after', '60');
+            return json(429, { error: 'workspace-scan-rate-limited' });
+          }
           job = admitted.job;
           if (!job) {
             response.setHeader('retry-after', '5');
