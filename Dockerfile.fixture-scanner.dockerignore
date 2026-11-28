@@ -10,6 +10,7 @@ src/**
 !src/static-report.js
 !src/static-assessment.js
 !src/static-evidence.js
+!src/supplemental-checks.js
 !src/finding-summary.js
 !src/finding-guidance.js
 !src/report-file.js

@@ -38,6 +38,14 @@
       "locator": "head > meta[property]",
       "observation": "missing or empty: og:title, og:type, og:image, og:url",
       "guidance": "Presence only. Supply the intended title, type, image and URL when sharing previews are required."
+    },
+    {
+      "id": "robots-noindex",
+      "version": 1,
+      "title": "Generic robots meta directive",
+      "locator": "head > meta[name=\"robots\"]",
+      "observation": "indexing restriction declared",
+      "guidance": "Syntax only. Confirm indexing intent with the owner. HTTP headers and crawler-specific directives require separate review."
     }
   ],
   "findings": [

@@ -19,3 +19,7 @@ test('viewport-meta fixture observations', () => {
 test('open-graph-basics fixture observations', () => {
   verifyRule('open-graph-basics', 'all four declared', 'missing or empty: og:title, og:type, og:image, og:url');
 });
+
+test('robots-noindex fixture observations', () => {
+  verifyRule('robots-noindex', 'no explicit noindex detected', 'indexing restriction declared');
+});

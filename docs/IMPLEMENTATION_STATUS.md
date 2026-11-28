@@ -1264,3 +1264,6 @@ Version 1 adds unscored presence or syntax evidence and updates both regression 
 
 ### open-graph-basics static observation
 Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 91 with 16 skips.
+
+### robots-noindex static observation
+Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 92 with 16 skips.

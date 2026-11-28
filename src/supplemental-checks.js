@@ -18,5 +18,9 @@ export function inspectSupplemental(head, body) {
   record('open-graph-basics', 'Open Graph basics', 'head > meta[property]',
     missing.length ? 'missing or empty: ' + missing.join(', ') : 'all four declared',
     'Presence only. Supply the intended title, type, image and URL when sharing previews are required.');
+  const robots = values('name', 'robots').flatMap(value => value.toLowerCase().split(/[\s,]+/));
+  record('robots-noindex', 'Generic robots meta directive', 'head > meta[name="robots"]',
+    robots.includes('noindex') || robots.includes('none') ? 'indexing restriction declared' : 'no explicit noindex detected',
+    'Syntax only. Confirm indexing intent with the owner. HTTP headers and crawler-specific directives require separate review.');
   return checks;
 }
