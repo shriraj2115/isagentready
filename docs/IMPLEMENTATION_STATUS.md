@@ -1255,3 +1255,6 @@ The owner selected the unlicensed option. Verified both root npm metadata entrie
 
 ### Public repository guidance
 Updated contributor guidance and the current status summary following the owner's confidentiality decision. Verified the dated history up to this entry is byte-identical to the prior revision.
+
+### PostgreSQL coverage gate after repository hygiene
+On Node 24, bash test/postgres-docker.sh passed all 105 tests with zero skips. Aggregate coverage reached 97.66% lines, 92.51% branches and 96.92% functions. The report, scan-job and entitlement restore comparison passed.
