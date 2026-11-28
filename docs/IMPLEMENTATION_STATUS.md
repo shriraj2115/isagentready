@@ -1270,3 +1270,6 @@ Version 1 adds unscored presence or syntax evidence and updates both regression 
 
 ### image-alt-coverage static observation
 Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 93 with 16 skips.
+
+### Browser capture design
+Documented the independent egress boundary, sandbox requirements and planned offline acceptance criteria in ADR_BROWSER_CAPTURE.md. The offline API rejection test passed (1 passed, 0 skipped). Network acceptance scenarios remain design requirements.

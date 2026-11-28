@@ -351,3 +351,18 @@ test('completed scan page previews suggested fixes and stays available if report
   assert.match(fallbackPage, /report summary is unavailable/);
   assert.match(fallbackPage, /Open report/);
 });
+
+test('fixture submission rejects browser capture parameters before queue admission', async (t) => {
+  const token = 'local-browser-boundary-test-token';
+  const server = createLocalReportServer({ store: { jobs: {} }, apiToken: token });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/v1/scans', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + token, 'idempotency-key': 'browser-boundary' },
+    body: JSON.stringify({ mode: 'browser', url: 'https://example.invalid/' }),
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'invalid-scan-request' });
+});
