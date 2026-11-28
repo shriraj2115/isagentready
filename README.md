@@ -110,3 +110,6 @@ Public URL scanning and browser-rendered capture require the [security release g
 
 ### Replay a pricing retrieval task
 Run `node src/inspect-pricing-journey.js benchmark/pricing-journey.json journey.json`, then `node src/view-report.js journey.json > journey.html`. Open the HTML to inspect the journey. Supply your own capture using the example's entry path, path-to-HTML map and independently confirmed price and currency. The reader follows one uniquely labeled pricing link in the captured site and checks page text and JSON-LD separately. It reports navigation steps and documents read. This English-label profile replays supplied pages offline and does not execute JavaScript.
+
+### Inspect a real journey’s external dependencies
+Export a HAR from a browser recording of one authorized staging journey in a clean tab. Run `node src/inspect-external-requests.js https://store.example journey.har dependencies.html`. The local tool accepts up to 16 MiB and reports other HTTP origins, request counts, redirects, HTTP errors, missing statuses and maximum recorded request times. The HTML export omits paths, query strings, credentials, headers and bodies. Keep the original HAR private. Captures can include unrelated background traffic. Record separate journeys to narrow attribution.

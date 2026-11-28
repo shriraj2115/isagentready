@@ -1229,3 +1229,6 @@ Added an offline task replay from a supplied entry page to one uniquely labeled 
 
 ### Browser interaction benchmark and agency report
 The sample report includes a separate offline Chromium demo order replay. Run python3 benchmark/run-order-dialog.py with Playwright and Chromium installed. It verifies keyboard dialog entry and dismissal, focus restoration, validation recovery, cart selection, review total and a simulated confirmation. Customer-specific interactive tests, backend effects, booking and lead workflows are unverified. Added a report summary and expandable journey coverage. Checked layout at 390 and 1360 pixels and expanded the shopping journey in Chromium. Default suite passed 88 tests and skipped 16 environment-dependent tests.
+
+### External dependency evidence from browser recordings
+A local CLI reads a supplied HAR and exports an origin-level HTML summary. Browser smoke test recorded a simulated provider returning 503 and verified the exported error count. Default suite passed 89 tests with 16 environment-dependent skips. Customer recordings, journey-step correlation, backend outcome verification and integration into workspace reports remain pending.
