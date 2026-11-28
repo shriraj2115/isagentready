@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -12,9 +13,8 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   timeout: 12000,
 }, async (t) => {
   const { postgresReportStore } = await import('../src/postgres-report-store.js');
-  async function start() {
+  async function start(fixture = 'test/fixtures/regression-baseline.html') {
     const store = await postgresReportStore(process.env.ISAGENTREADY_TEST_DATABASE_URL);
-    const fixture = 'test/fixtures/regression-baseline.html';
     const server = createLocalReportServer({ fixture, store });
     const stopJobs = startFixtureJobs(store.jobs, fixture);
     const stop = async () => {
@@ -41,7 +41,10 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
     assert.equal(page.status, 200);
     const content = await page.text();
     path = /href="(\/reports\/[^"]+)">Open report/.exec(content)?.[1];
-    if (path) break;
+    if (path) {
+      assert.doesNotMatch(content, /Compare with previous report/);
+      break;
+    }
     assert.match(content, /Refresh status/);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -49,7 +52,7 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   assert.equal((await fetch(first.origin + '/scans/invalid')).status, 404);
   await first.stop();
 
-  const reopened = await start();
+  const reopened = await start('test/fixtures/regression-negative.html');
   const history = await fetch(reopened.origin);
   assert.ok((await history.text()).includes(path));
   const download = await fetch(reopened.origin + path + '.json');
@@ -73,6 +76,30 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
     assert.deepEqual(await missing.json(), { error: 'not-found' });
   }
   assert.equal((await fetch(reopened.origin + '/reports/00000000-0000-0000-0000-000000000000')).status, 404);
+
+  const next = await fetch(reopened.origin + '/reports', {
+    method: 'POST', headers: { origin: reopened.origin }, redirect: 'manual',
+  });
+  assert.equal(next.status, 303);
+  const nextStatus = next.headers.get('location');
+  let compare;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const response = await fetch(reopened.origin + nextStatus);
+    assert.equal(response.status, 200);
+    compare = /href="(\/compare\?[^"]+)">Compare with previous report/.exec(await response.text())?.[1];
+    if (compare) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const before = path.split('/').at(-1);
+  const after = nextStatus.split('/').at(-1);
+  assert.equal(compare, `/compare?before=${before}&amp;after=${after}`);
+  const comparison = await fetch(reopened.origin + compare.replace('&amp;', '&'));
+  assert.equal(comparison.status, 200);
+  const comparisonPage = await comparison.text();
+  assert.match(comparisonPage, /Regression/);
+  assert.match(comparisonPage, /Regressed: 6/);
+  assert.match(comparisonPage, /Before<\/th><td>100<\/td><td>100% \(6 of 6\)/);
+  assert.match(comparisonPage, /After<\/th><td>0<\/td><td>100% \(6 of 6\)/);
 });
 
 test('persists and processes idempotent REST scans after reopening the server', {
@@ -257,6 +284,18 @@ test('reclaims expired leases and prevents a stale worker from completing a scan
   const last = await store.jobs.claim();
   assert.equal(last.id, submitted.id);
   await expire();
+
+  const unrelated = await store.jobs.submit('lease-test-unrelated', '0'.repeat(64));
+  await admin.query('BEGIN');
+  try {
+    await admin.query('SELECT id FROM fixture_scan_jobs WHERE id = $1 FOR UPDATE', [submitted.id]);
+    const next = await store.jobs.claim();
+    assert.equal(next.id, unrelated.id);
+    assert.equal((await store.jobs.status(submitted.id)).state, 'running');
+    assert.equal(await store.jobs.finish(next, null, 'fixture-scan-failed'), true);
+  } finally {
+    await admin.query('ROLLBACK');
+  }
   assert.equal(await store.jobs.claim(), undefined);
   assert.deepEqual(await store.jobs.status(submitted.id), {
     id: submitted.id, state: 'failed', error_code: 'retry-limit',
@@ -415,4 +454,110 @@ test('serves report previews and job status while submission connections are blo
     }
   }
   assert.equal(finished.filter((result) => result.value?.status === 202).length, 8);
+});
+
+
+test('recovers from a failed capture in a separate fixture worker', {
+  skip: !process.env.ISAGENTREADY_TEST_DATABASE_URL,
+  timeout: 52000,
+}, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iar-worker-test-'));
+  const fixture = join(directory, 'fixture.html');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(fixture, Buffer.from([0xff]));
+  const apiToken = 'fixture-test-token-do-not-use-12345';
+  const brokerToken = 'fixture-broker-test-token-do-not-use';
+  const config = {
+    ...process.env,
+    ISAGENTREADY_DATABASE_URL: process.env.ISAGENTREADY_TEST_DATABASE_URL,
+    ISAGENTREADY_API_TOKEN: apiToken,
+    ISAGENTREADY_EXTERNAL_FIXTURE_WORKER: '1',
+    ISAGENTREADY_FIXTURE_BROKER_TOKEN: brokerToken,
+  };
+  function launch(args, env = config) {
+    const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    const closed = once(child, 'close');
+    t.after(async () => {
+      child.kill('SIGTERM');
+      await closed;
+    });
+    return { child, closed };
+  }
+  const api = launch(['src/serve-fixture.js', fixture, 'unused-in-postgres-mode']);
+  const [address] = await Promise.race([
+    once(api.child.stdout, 'data'),
+    api.closed.then(([code, signal]) => assert.fail(`Fixture API exited before startup (${code ?? signal})`)),
+  ]);
+  const origin = new URL(address.toString().trim()).origin;
+  const headers = { authorization: 'Bearer ' + apiToken };
+  const brokerHeaders = { authorization: 'Bearer ' + brokerToken, 'content-type': 'application/json' };
+  const broker = origin + '/internal/fixture-jobs/';
+  const denied = await fetch(broker + 'claim', { method: 'POST', headers });
+  assert.equal(denied.status, 401);
+  await denied.body.cancel();
+  const invalidCompletion = await fetch(broker + 'finish', {
+    method: 'POST', headers: brokerHeaders, body: '{}',
+  });
+  assert.equal(invalidCompletion.status, 400);
+  await invalidCompletion.body.cancel();
+  async function submit(key) {
+    const response = await fetch(origin + '/v1/scans', {
+      method: 'POST',
+      headers: { ...headers, 'idempotency-key': key },
+    });
+    assert.equal(response.status, 202);
+    return { ...await response.json(), url: origin + response.headers.get('location') };
+  }
+
+  async function readStatus(job) {
+    const response = await fetch(job.url, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+
+  async function waitForResult(job) {
+    const deadline = performance.now() + 21000;
+    while (performance.now() < deadline) {
+      const status = await readStatus(job);
+      if (status.state === 'completed' || status.state === 'failed') return status;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail('Timed out waiting for the fixture worker to finish a job.');
+  }
+
+  const invalid = await submit('separate-fixture-worker-invalid');
+  // Wait through the embedded worker's poll interval before starting the external worker.
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  assert.equal((await readStatus(invalid)).state, 'queued');
+  const workerArgs = ['src/run-fixture-worker.js', fixture];
+  if (process.env.ISAGENTREADY_TEST_DOCKER_CAPTURE === '1') workerArgs.push('--docker');
+  const workerEnv = { ...config, ISAGENTREADY_FIXTURE_BROKER_URL: origin };
+  delete workerEnv.ISAGENTREADY_DATABASE_URL;
+  delete workerEnv.ISAGENTREADY_TEST_DATABASE_URL;
+  delete workerEnv.ISAGENTREADY_API_TOKEN;
+  delete workerEnv.ISAGENTREADY_POSTGRES_PASSWORD;
+  const worker = launch(workerArgs, workerEnv);
+
+  const failed = await waitForResult(invalid);
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.error, 'fixture-scan-failed');
+  assert.equal(failed.reportUrl, undefined);
+  const staleCompletion = await fetch(broker + 'finish', {
+    method: 'POST', headers: brokerHeaders,
+    body: JSON.stringify({ id: invalid.id, lease_id: invalid.id, report: null, error: 'fixture-scan-failed' }),
+  });
+  assert.equal(staleCompletion.status, 409);
+  await staleCompletion.body.cancel();
+  const missing = await fetch(origin + '/v1/reports/' + invalid.id, { headers });
+  assert.equal(missing.status, 404);
+
+  await copyFile('test/fixtures/regression-baseline.html', fixture);
+  const valid = await submit('separate-fixture-worker-valid');
+  const status = await waitForResult(valid);
+  assert.equal(status.state, 'completed');
+  const report = await fetch(origin + status.reportUrl, { headers });
+  assert.equal(report.status, 200);
+  assert.equal((await report.json()).assessment.score, 100);
+  worker.child.kill('SIGTERM');
+  assert.deepEqual(await worker.closed, [0, null]);
 });

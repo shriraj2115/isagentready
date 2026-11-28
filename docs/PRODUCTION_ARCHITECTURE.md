@@ -77,9 +77,35 @@ before capture, the job fails instead of evaluating different bytes.
 
 The local processor leases a job for 30 seconds and can reclaim an expired
 lease up to three total claims. Completion and report insertion commit
-together. A stale lease cannot complete a job. The processor currently
-runs in the same loopback service as the API and uses the shared store.
-A production broker, authenticated tenancy, independent egress and live URL input remain pending.
+together. A stale lease cannot complete a job. By default, the processor runs in the same loopback service as the API.
+To run a separate local worker, set `ISAGENTREADY_EXTERNAL_FIXTURE_WORKER=1`
+on the web service and run the following command in another terminal:
+
+```sh
+node src/run-fixture-worker.js test/fixtures/regression-baseline.html
+```
+
+Both processes need `ISAGENTREADY_DATABASE_URL` for the same database and
+must use identical fixture bytes. New submissions stay queued while no
+worker is running. The worker stops claiming jobs on SIGTERM or SIGINT
+and waits for the current job before closing its database connections.
+
+### Local fixture broker
+
+For the broker mode, also set `ISAGENTREADY_FIXTURE_BROKER_TOKEN` on the
+web service and the standalone worker. Use a separate random URL-safe
+token of 32 to 128 characters. On the worker, set
+`ISAGENTREADY_FIXTURE_BROKER_URL` to the IPv4 loopback URL printed by the
+web service and omit `ISAGENTREADY_DATABASE_URL`. The startup command and
+fixture path stay the same. PostgreSQL remains configured on the web
+service. The worker can still run in direct PostgreSQL mode when configured
+with the database URL alone.
+
+The broker uses a separate bearer token for claiming jobs and submitting
+bounded completion results. The current lease must match to commit the
+result. The broker is local to this service. A production broker with
+per-worker credentials, authenticated tenancy, independent egress and live
+URL input remain pending.
 
 Set `ISAGENTREADY_API_TOKEN` to a randomly generated URL-safe token of 32 to
 128 characters to require `Authorization: Bearer <token>` on local REST
@@ -101,8 +127,24 @@ from that lockfile install and the fixture scanner source. Use
 The Compose job runs one controlled static fixture with no external
 network interfaces, no database credentials, read-only fixture input and
 a separate output mount. This independently exercises a closed network
-boundary for fixture scans. It is not connected to the API queue and
-does not prove production browser or live-URL egress controls.
+boundary for fixture scans.
+
+To use this scanner for queued local captures, build the image with
+`bash test/fixture-scanner-docker.sh`, then run the standalone worker
+with `--docker` after the fixture path. Use a non-root account with access
+to the local Docker daemon. The web service uses the same
+`ISAGENTREADY_EXTERNAL_FIXTURE_WORKER=1` setting described above.
+
+The host worker claims jobs, checks each fixture fingerprint and stages
+only the matching bytes in a temporary read-only input mount. The
+container receives no database configuration and returns a bounded JSON
+report through a separate output mount. A container failure fails the
+scan. The host worker needs Docker access and can use either the local broker or direct PostgreSQL access. This mode
+covers static local fixtures. Browser sandboxing and live-URL egress
+controls require separate verification.
+
+Run `ISAGENTREADY_TEST_DOCKER_CAPTURE=1 bash test/postgres-docker.sh` with
+the scanner image built to exercise the API-to-container flow used in CI.
 
 Cancel a queued or running fixture scan with `DELETE /v1/scans/{id}`.
 The response is 200 with state `cancelled`, including repeated cancellation.

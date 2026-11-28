@@ -1,3 +1,7 @@
+import { copyScriptPolicy } from './report-copy.js';
+import { sampleReportResponse } from './sample-report.js';
+import { verifyRepairHandoff } from './repair-verification.js';
+import { reportRepairHandoff, reportWorklist, reportWorklistCsv } from './report-worklist.js';
 import { reportPreview } from './report-preview.js';
 import { loadJobFixture } from './fixture-job-worker.js';
 import { addReportIntegrity, verifyReportIntegrity } from './report-integrity.js';
@@ -7,7 +11,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { scanFixture } from './controlled-fixture.js';
 import { filesystemReportStore, reportFile } from './filesystem-report-store.js';
-import { reportPage } from './report-html.js';
+import { escapeHtml, reportPage } from './report-html.js';
 import { renderReport } from './render-report.js';
 
 function renderIndex(recent, jobs) {
@@ -15,7 +19,7 @@ function renderIndex(recent, jobs) {
     const timestamp = new Date(saved).toISOString();
     return `<li><a href="/reports/${id}">Report ${id.slice(0, 8)}</a> <time datetime="${timestamp}">${timestamp}</time></li>`;
   });
-  const history = items.length ? `<ul>${items.join('')}</ul>` : '<p>No saved reports yet.</p>';
+  const history = items.length ? `<ul class="history">${items.join('')}</ul>` : '<p>No saved reports yet.</p>';
   const options = recent.map(({ id, saved }) =>
     `<option value="${id}">${new Date(saved).toISOString()} · ${id.slice(0, 8)}</option>`).join('');
   const compareForm = recent.length >= 2 ? `<form method="get" action="/compare">
@@ -27,12 +31,14 @@ function renderIndex(recent, jobs) {
     return `<li><a href="/scans/${id}">Scan ${id.slice(0, 8)}</a> · ${state} ·
 <time datetime="${timestamp}">${timestamp}</time></li>`;
   });
-  const jobHistory = jobItems ? `<section aria-labelledby="jobs"><h2 id="jobs">Recent scans</h2>
-${jobItems.length ? `<ul>${jobItems.join('')}</ul>` : '<p>No scans yet.</p>'}</section>` : '';
-  return reportPage('IsAgentReady local scanner', `<h1>IsAgentReady local scanner</h1>
+  const jobHistory = jobItems ? `<section class="panel" aria-labelledby="jobs"><h2 id="jobs">Recent scans</h2>
+${jobItems.length ? `<ul class="history">${jobItems.join('')}</ul>` : '<p>No scans yet.</p>'}</section>` : '';
+  return reportPage('IsAgentReady local scanner', `<header class="report-header"><p class="report-brand">IsAgentReady</p><h1>Local scanner</h1>
 <p>Scan the HTML fixture configured by the operator.</p>
-<form method="post" action="/reports"><button>Scan fixture</button></form>
-${jobHistory}<section aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section>`,
+<form method="post" action="/reports"><button>Scan fixture</button>
+<a class="hero-link" href="/sample">Explore a sample report</a></form>
+</header><div class="layout">
+${jobHistory}<section class="panel" aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section></div>`,
   { formAction: "'self'" });
 }
 
@@ -45,20 +51,42 @@ const jobMessages = {
 };
 const failureMessages = {
   'fixture-changed': 'The fixture changed after submission. Start a new scan.',
-  'fixture-scan-failed': 'Check that the fixture is readable, valid UTF-8 and within the size limit.',
+  'fixture-scan-failed': 'Check that the fixture is readable, valid UTF-8 and within the size limit. If using Docker capture, check that the scanner image and Docker daemon are available.',
   'retry-limit': 'The scan did not finish after three claims. Start a new scan.',
 };
 
-function renderJob(job) {
+function renderScanPreview(preview) {
+  if (!preview) return '<p>The report summary is unavailable.</p>';
+  const { assessment, summary, examples, additionalIssueCount } = preview;
+  const score = assessment
+    ? `<p>Provisional static score: ${assessment.score ?? 'Withheld'} · Coverage: ${assessment.coveragePercent}%</p>`
+    : '';
+  const fixes = examples.length ? `<h3>Suggested fixes</h3><ul>
+${examples.map(({ id, remediation }) => `<li><strong>${escapeHtml(id)}</strong> ${escapeHtml(remediation)}</li>`).join('\n')}
+</ul>` : '';
+  const remaining = additionalIssueCount > 0
+    ? `<p>See ${additionalIssueCount} more in the full report.</p>` : '';
+  return `<section class="panel" aria-labelledby="scan-summary"><h2 id="scan-summary">Static HTML summary</h2>
+${score}<p>Passed: ${summary.pass} · Failed: ${summary.fail} · Not applicable: ${summary['not-applicable']}</p>
+${fixes}${remaining}</section>`;
+}
+
+function renderJob(job, preview, previousReportId) {
   let next = '<p><a href="/scans/' + job.id + '">Refresh status</a></p>';
-  if (job.state === 'completed') next = '<p><a href="/reports/' + job.id + '">Open report</a></p>';
+  if (job.state === 'completed') {
+    next = renderScanPreview(preview) + '<p><a href="/reports/' + job.id + '">Open report</a></p>';
+    if (preview && previousReportId) {
+      const query = new URLSearchParams({ before: previousReportId, after: job.id });
+      next += `<p><a href="/compare?${escapeHtml(query)}">Compare with previous report</a></p>`;
+    }
+  }
   if (job.state === 'queued' || job.state === 'running') {
     next += `<form method="post" action="/scans/${job.id}/cancel"><button>Cancel scan</button></form>`;
   }
   if (job.state === 'cancelled') next = '';
   if (job.state === 'failed') next = `<p>${failureMessages[job.error_code] ?? 'Start a new scan.'}</p>`;
-  return reportPage('IsAgentReady scan status', `<h1>Scan status</h1>
-<p>${jobMessages[job.state]}</p>${next}<p><a href="/">Back to scanner</a></p>`,
+  return reportPage('IsAgentReady scan status', `<header class="report-header"><p class="report-brand">IsAgentReady</p><h1>Scan status</h1>
+<p>${jobMessages[job.state]}</p></header>${next}<p><a href="/">Back to scanner</a></p>`,
   { formAction: "'self'" });
 }
 
@@ -69,7 +97,7 @@ async function loadReport(store, id) {
   return report;
 }
 
-export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory), apiToken }) {
+export function createLocalReportServer({ fixture, directory, store = filesystemReportStore(directory), apiToken, fixtureBroker }) {
   if (apiToken !== undefined && (typeof apiToken !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(apiToken))) {
     throw new Error('REST token must have 32 to 128 URL-safe characters');
   }
@@ -93,11 +121,13 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     response.setHeader('cache-control', 'no-store');
     response.setHeader('x-content-type-options', 'nosniff');
     response.setHeader('referrer-policy', 'no-referrer');
-    response.setHeader('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+    response.setHeader('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; " + copyScriptPolicy);
     const send = (status, content, type = 'text/plain') => {
       response.writeHead(status, { 'content-type': type + '; charset=utf-8' }).end(content);
     };
     if (request.headers.host !== host) return send(421, 'Use the local scanner address.');
+
+    if (fixtureBroker && request.url.startsWith('/internal/fixture-jobs/')) return fixtureBroker(request, send);
 
     if (expected && request.url.startsWith('/v1/') &&
         !timingSafeEqual(expected, hash(request.headers.authorization ?? ''))) {
@@ -165,6 +195,10 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     }
 
     try {
+      if (request.method === 'GET' && request.url.startsWith('/sample')) {
+        const sample = await sampleReportResponse(request.url);
+        if (sample) return send(200, sample.content, sample.type);
+      }
       if (request.method === 'GET' && request.url === '/') {
         const [reports, jobs] = await Promise.all([store.list(), store.jobs?.list()]);
         return send(200, renderIndex(reports, jobs), 'text/html');
@@ -181,7 +215,13 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       if (store.jobs && request.method === 'GET' && request.url.startsWith('/scans/')) {
         const id = reportFile.exec(request.url.slice('/scans/'.length) + '.json')?.[1];
         const job = id ? await store.jobs.status(id) : undefined;
-        return job ? send(200, renderJob(job), 'text/html') : send(404, 'Scan not found.');
+        if (!job) return send(404, 'Scan not found.');
+        if (job.state !== 'completed') return send(200, renderJob(job), 'text/html');
+        const [preview, previousReportId] = await Promise.all([
+          loadReport(store, id).then(reportPreview).catch(() => undefined),
+          store.previousReportId?.(id).catch(() => undefined),
+        ]);
+        return send(200, renderJob(job, preview, previousReportId), 'text/html');
       }
       if (request.method === 'POST' && request.url === '/reports') {
         if (request.headers.origin !== `http://${host}`) return send(403, 'Request origin denied.');
@@ -204,25 +244,76 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
           scanning = false;
         }
       }
-      if (request.method === 'GET' && request.url.startsWith('/compare?')) {
-        const query = new URLSearchParams(request.url.slice('/compare?'.length));
+      const downloadComparison = request.url.startsWith('/compare/download?');
+      const downloadVerification = request.url.startsWith('/compare/verification.json?');
+      if (request.method === 'GET' &&
+          (downloadComparison || downloadVerification || request.url.startsWith('/compare?'))) {
+        const query = new URLSearchParams(request.url.slice(request.url.indexOf('?') + 1));
         const ids = ['before', 'after'].map((key) => query.get(key));
         if (query.size !== 2 || ids.some((id) => !reportFile.test(id + '.json'))) {
           return send(400, 'Select two saved reports.');
         }
         const [before, after] = await Promise.all(ids.map((id) => loadReport(store, id)));
-        return send(200, comparisonHtml(compareReports(before, after)), 'text/html');
+        if (downloadVerification) {
+          const handoff = reportRepairHandoff(before, ids[0]);
+          const result = verifyRepairHandoff(handoff, before, after);
+          const content = JSON.stringify({ ...result, rescanReportId: ids[1] }, null, 2) + '\n';
+          response.setHeader('content-disposition', `attachment; filename="isagentready-${ids[1]}-verification.json"`);
+          return send(200, content, 'application/json');
+        }
+        const comparison = compareReports(before, after);
+        const content = comparisonHtml(comparison, {
+          before, after, reportIds: ids,
+          downloadUrl: downloadComparison ? undefined : '/compare/download?' + query,
+          verificationUrl: downloadComparison ? undefined : '/compare/verification.json?' + query,
+        });
+        if (downloadComparison) {
+          response.setHeader('content-disposition', `attachment; filename="isagentready-comparison-${ids[1]}.html"`);
+        }
+        return send(200, content, 'text/html');
       }
       const path = request.url.startsWith('/reports/') ? request.url.slice('/reports/'.length) : '';
-      const download = path.endsWith('.json');
-      const id = reportFile.exec(download ? path : path + '.json')?.[1];
+      const repairHandoff = path.endsWith('/repair.json');
+      const download = !repairHandoff && path.endsWith('.json');
+      const worklist = path.endsWith('/worklist.txt');
+      const csv = path.endsWith('/worklist.csv');
+      const htmlDownload = path.endsWith('.html');
+      const suffix = repairHandoff ? '/repair.json' : download ? '.json' : worklist ? '/worklist.txt' : csv ? '/worklist.csv' : htmlDownload ? '.html' : '';
+      const reportId = suffix ? path.slice(0, -suffix.length) : path;
+      const id = reportFile.exec(reportId + '.json')?.[1];
       if (request.method !== 'GET' || !id) return send(404, 'Report not found.');
       const report = await loadReport(store, id);
+      if (repairHandoff) {
+        const content = JSON.stringify(reportRepairHandoff(report, id), null, 2) + '\n';
+        response.setHeader('content-disposition', `attachment; filename="isagentready-${id}-repair.json"`);
+        return send(200, content, 'application/json');
+      }
       if (download) {
         response.setHeader('content-disposition', `attachment; filename="isagentready-${id}.json"`);
         return send(200, JSON.stringify(report, null, 2) + '\n', 'application/json');
       }
-      return send(200, renderReport(report, { downloadUrl: `/reports/${id}.json` }), 'text/html');
+      if (worklist) {
+        const text = reportWorklist(report);
+        response.setHeader('content-disposition', `attachment; filename="isagentready-${id}-worklist.txt"`);
+        return send(200, text);
+      }
+      if (csv) {
+        const content = reportWorklistCsv(report, id);
+        response.setHeader('content-disposition', `attachment; filename="isagentready-${id}-worklist.csv"`);
+        return send(200, content, 'text/csv');
+      }
+      const content = renderReport(report, htmlDownload ? { reportId: id } : {
+        reportId: id,
+        downloadUrl: `/reports/${id}.json`,
+        worklistUrl: `/reports/${id}/worklist.txt`,
+        worklistCsvUrl: `/reports/${id}/worklist.csv`,
+        repairHandoffUrl: `/reports/${id}/repair.json`,
+        htmlDownloadUrl: `/reports/${id}.html`,
+      });
+      if (htmlDownload) {
+        response.setHeader('content-disposition', `attachment; filename="isagentready-report-${id}.html"`);
+      }
+      return send(200, content, 'text/html');
     } catch (error) {
       return send(error.code === 'ENOENT' && request.method === 'GET' ? 404 : 500,
         'Report operation failed.');

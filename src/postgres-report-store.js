@@ -40,6 +40,19 @@ export async function postgresReportStore(connectionString, { maxPending = 100 }
       );
       return rows;
     },
+    async previousReportId(id) {
+      const { rows } = await pool.query(`
+        SELECT earlier.id
+        FROM scanner_reports AS current
+        JOIN scanner_reports AS earlier ON
+          earlier.saved_at < current.saved_at OR
+          (earlier.saved_at = current.saved_at AND earlier.id > current.id)
+        WHERE current.id = $1
+        ORDER BY earlier.saved_at DESC, earlier.id
+        LIMIT 1
+      `, [id]);
+      return rows[0]?.id;
+    },
     async read(id) {
       const { rows } = await pool.query('SELECT report_json FROM scanner_reports WHERE id = $1', [id]);
       if (!rows.length) throw Object.assign(new Error('Report not found'), { code: 'ENOENT' });

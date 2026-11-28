@@ -9,14 +9,14 @@ export async function loadJobFixture(path) {
   return { body, fingerprint: createHash('sha256').update(body).digest('hex') };
 }
 
-export function startFixtureJobs(jobs, path) {
+export function startFixtureJobs(jobs, path, { keepAlive = false, capture = scanFixtureBytes } = {}) {
   let current;
   const timer = setInterval(() => {
     current ??= run().catch(() => {
       process.stderr.write('Fixture job processing failed.\n');
     }).finally(() => { current = undefined; });
   }, 200);
-  timer.unref();
+  if (!keepAlive) timer.unref();
 
   async function run() {
     const job = await jobs.claim();
@@ -26,7 +26,7 @@ export function startFixtureJobs(jobs, path) {
     try {
       const { body, fingerprint } = await loadJobFixture(path);
       if (fingerprint === job.fixture_sha256) {
-        report = JSON.stringify(addReportIntegrity(await scanFixtureBytes(body)));
+        report = JSON.stringify(addReportIntegrity(await capture(body)));
       } else {
         error = 'fixture-changed';
       }

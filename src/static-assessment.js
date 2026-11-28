@@ -4,6 +4,11 @@ const ruleVersions = new Map([
 ]);
 const optional = new Set(['canonical-declaration', 'json-ld-syntax']);
 
+export function staticRuleApplicability(id, version) {
+  if (!ruleVersions.has(id) || ruleVersions.get(id) !== version) return undefined;
+  return optional.has(id) ? 'conditional' : 'always';
+}
+
 export function assessStaticFindings(findings) {
   const byRule = new Map();
   for (const finding of findings) {
@@ -23,7 +28,7 @@ export function assessStaticFindings(findings) {
       continue;
     }
     const { status } = finding;
-    if (status === 'not-applicable' && optional.has(id)) excluded++;
+    if (status === 'not-applicable' && staticRuleApplicability(id, version) === 'conditional') excluded++;
     else if (status === 'pass' || status === 'fail') evaluated++;
     else blockers.push({ id, reason: 'unevaluated-status' });
     if (status === 'pass') passed++;

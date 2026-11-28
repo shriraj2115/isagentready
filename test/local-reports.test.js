@@ -26,6 +26,22 @@ test('local service scans, persists and reopens a report across a restart', { ti
   const emptyPage = await home.text();
   assert.match(emptyPage, /Scan fixture/);
   assert.match(emptyPage, /No saved reports yet/);
+  const samplePath = /href="([^"]+)">Explore a sample report/.exec(emptyPage)?.[1];
+  assert.equal(samplePath, '/sample');
+  const sample = await fetch(new URL(samplePath, first.url));
+  assert.equal(sample.status, 200);
+  const samplePage = await sample.text();
+  assert.match(samplePage, /Sample readiness report/);
+  const sampleRescan = /href="([^"]+)">View before-and-after results/.exec(samplePage)?.[1];
+  assert.equal(sampleRescan, '/sample/comparison');
+  const demoComparison = await fetch(new URL(sampleRescan, first.url));
+  assert.equal(demoComparison.status, 200);
+  assert.match(await demoComparison.text(), /Verified fixed: 6/);
+  const demoRepair = await fetch(new URL('/sample/repair.json', first.url));
+  assert.equal(demoRepair.status, 200);
+  assert.equal((await demoRepair.json()).tasks.length, 6);
+  assert.equal((await fetch(new URL('/sample/unknown', first.url))).status, 404);
+  assert.deepEqual(await readdir(directory), ['page.html']);
   assert.equal((await fetch(new URL('/reports', first.url), {
     method: 'POST', headers: { origin: 'https://outside.invalid' },
   })).status, 403);
@@ -45,6 +61,75 @@ test('local service scans, persists and reopens a report across a restart', { ti
   assert.equal(secondResult.status, 303);
   const secondLocation = secondResult.headers.get('location');
   const ids = [location, secondLocation].map((path) => path.split('/').at(-1));
+  const reportPage = await fetch(new URL(secondLocation, first.url));
+  const savedReport = await reportPage.text();
+  assert.match(savedReport, /Download remediation worklist/);
+  const htmlLink = /href="([^"]+)">Download report \(HTML\)/.exec(savedReport)?.[1];
+  assert.equal(htmlLink, secondLocation + '.html');
+  const htmlExport = await fetch(new URL(htmlLink, first.url));
+  assert.equal(htmlExport.status, 200);
+  assert.equal(htmlExport.headers.get('content-disposition'),
+    `attachment; filename="isagentready-report-${ids[1]}.html"`);
+  const standalone = await htmlExport.text();
+  assert.ok(standalone.includes(ids[1]));
+  assert.match(standalone, /Provisional static foundation assessment/);
+  assert.match(standalone, /Why this matters.*descriptive title helps readers/);
+  assert.match(standalone, /Suggested fix/);
+  assert.match(standalone, /Verify after the fix/);
+  assert.match(standalone, /Filter findings/);
+  assert.match(standalone, /Copy report summary/);
+  assert.match(standalone, /Copy evidence/);
+  assert.match(standalone, /Copy repair brief/);
+  assert.match(standalone, /class="copy-confirmation" aria-hidden="true">Copied/);
+  assert.match(standalone, /prefers-reduced-motion: reduce/);
+  assert.match(standalone, /script-src &#39;sha256-/);
+  assert.match(htmlExport.headers.get('content-security-policy'), /script-src 'sha256-/);
+  assert.match(standalone, /<details open>/);
+  assert.doesNotMatch(standalone, /href=|src=/);
+  const worklist = await fetch(new URL(secondLocation + '/worklist.txt', first.url));
+  assert.equal(worklist.status, 200);
+  assert.match(worklist.headers.get('content-type'), /^text\/plain/);
+  assert.equal(worklist.headers.get('content-disposition'),
+    `attachment; filename="isagentready-${ids[1]}-worklist.txt"`);
+  const work = await worklist.text();
+  assert.match(work, /Scanned: Controlled HTTP fixture/);
+  assert.match(work, /document-title \(rule version 1\)/);
+  assert.match(work, /Location: head > title/);
+  assert.match(work, /Observed: missing-or-empty/);
+  assert.match(work, /Why this matters: A descriptive title helps readers/);
+  assert.match(work, /Suggested fix: Provide a descriptive title/);
+  assert.match(work, /Acceptance check: Rescan and confirm the document head contains a nonempty title/);
+  const csvPath = /href="([^"]+)">Download remediation worklist \(CSV\)/.exec(savedReport)?.[1];
+  assert.equal(csvPath, secondLocation + '/worklist.csv');
+  const csv = await fetch(new URL(csvPath, first.url));
+  assert.equal(csv.status, 200);
+  assert.equal(csv.headers.get('content-type'), 'text/csv; charset=utf-8');
+  assert.equal(csv.headers.get('content-disposition'),
+    `attachment; filename="isagentready-${ids[1]}-worklist.csv"`);
+  assert.match(await csv.text(), /"Page essentials","document-title","1","head > title"/);
+  const repairPath = /href="([^"]+)">Download agent repair handoff \(JSON\)/.exec(savedReport)?.[1];
+  assert.equal(repairPath, secondLocation + '/repair.json');
+  const repairResponse = await fetch(new URL(repairPath, first.url));
+  assert.equal(repairResponse.status, 200);
+  assert.equal(repairResponse.headers.get('content-type'), 'application/json; charset=utf-8');
+  const handoff = await repairResponse.json();
+  assert.equal(handoff.schemaVersion, 2);
+  assert.match(handoff.baselineSha256, /^[0-9a-f]{64}$/);
+  assert.equal(handoff.reportId, ids[1]);
+  assert.equal(handoff.target.kind, 'controlled-fixture');
+  assert.equal(handoff.workflow.requiresOwnerAuthorization, true);
+  assert.equal(handoff.workflow.requiresApprovalBeforePublish, true);
+  const title = handoff.tasks.find(({ ruleId }) => ruleId === 'document-title');
+  assert.deepEqual(title.evidence, { locator: 'head > title', observation: 'missing-or-empty' });
+  assert.match(title.suggestedChange, /Provide a descriptive title/);
+  assert.equal(title.verification.expectedStatus, 'pass');
+  assert.equal(title.verification.requiresSameRuleVersion, true);
+  const verified = await fetch(new URL(location + '.json', first.url));
+  const baseline = await verified.json();
+  assert.ok(handoff.tasks.every((task) => baseline.findings.some(({ id, version, status }) =>
+    id === task.ruleId && version === task.ruleVersion && status === task.verification.expectedStatus)));
+  const emptyWorklist = await fetch(new URL(location + '/worklist.txt', first.url));
+  assert.match(await emptyWorklist.text(), /No failed static checks in this report/);
   await first.stop();
 
   await writeFile(join(directory, 'notes.json'), '{}');
@@ -65,6 +150,44 @@ test('local service scans, persists and reopens a report across a restart', { ti
   assert.equal(comparison.status, 200);
   const html = await comparison.text();
   assert.match(html, /<h2>document-title<\/h2>\s*<p>Regression<\/p>/);
+  const downloadLink = /href="([^"]+)">Download comparison/.exec(html)?.[1];
+  const comparisonDownload = new URL(downloadLink?.replace('&amp;', '&'), restarted.url);
+  assert.equal(comparisonDownload.pathname, '/compare/download');
+  const exported = await fetch(comparisonDownload);
+  assert.equal(exported.status, 200);
+  assert.equal(exported.headers.get('content-disposition'),
+    `attachment; filename="isagentready-comparison-${ids[1]}.html"`);
+  assert.match(exported.headers.get('content-type'), /^text\/html/);
+  const offline = await exported.text();
+  assert.ok(ids.every((id) => offline.includes(id)));
+  assert.match(offline, /Verification summary/);
+  assert.match(offline, /Copy verification summary/);
+  assert.match(offline, /Copy scores and coverage/);
+  assert.match(offline, /Copy comparison evidence/);
+  assert.match(offline, /Provisional static foundation assessment/);
+  assert.match(offline, /Regression/);
+  assert.doesNotMatch(offline, /href=|src=/);
+  comparisonDownload.searchParams.set('before', '../notes');
+  assert.equal((await fetch(comparisonDownload)).status, 400);
+  const verificationLink = /href="([^"]+)">Download repair verification/.exec(html)?.[1];
+  const verificationUrl = new URL(verificationLink?.replace('&amp;', '&'), restarted.url);
+  assert.equal(verificationUrl.pathname, '/compare/verification.json');
+  const verification = await fetch(verificationUrl);
+  assert.equal(verification.status, 200);
+  assert.equal(verification.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(verification.headers.get('content-disposition'),
+    `attachment; filename="isagentready-${ids[1]}-verification.json"`);
+  const verificationResult = await verification.json();
+  assert.equal(verificationResult.baselineReportId, ids[0]);
+  assert.equal(verificationResult.rescanReportId, ids[1]);
+  assert.ok(verificationResult.regressions.includes('document-title'));
+  verificationUrl.search = new URLSearchParams({ before: ids[1], after: ids[0] });
+  const repair = await (await fetch(verificationUrl)).json();
+  assert.ok(repair.tasks.some(({ ruleId, outcome }) => ruleId === 'document-title' && outcome === 'verified'));
+  assert.deepEqual(repair.regressions, []);
+  verificationUrl.searchParams.set('before', '../notes');
+  assert.equal((await fetch(verificationUrl)).status, 400);
+
   compare.searchParams.set('before', '../notes');
   assert.equal((await fetch(compare)).status, 400);
   compare.searchParams.set('before', 'ffffffff-ffff-ffff-ffff-ffffffffffff');
@@ -116,4 +239,40 @@ test('local service scans, persists and reopens a report across a restart', { ti
     assert.equal((await fetch(new URL(path, restarted.url))).status, 500);
   }
 
+});
+
+test('completed scan page previews suggested fixes and stays available if report data is invalid', async (t) => {
+  const id = '00000000-0000-0000-0000-000000000001';
+  const report = JSON.parse(await readFile('test/fixtures/regression-negative.json', 'utf8'));
+  const finding = report.findings.find(({ status }) => status === 'fail');
+  finding.remediation = '<script>alert(1)</script>';
+  let reportBytes = Buffer.from(JSON.stringify(report));
+  const server = createLocalReportServer({
+    fixture: 'test/fixtures/regression-negative.html',
+    store: {
+      jobs: { status: async () => ({ id, state: 'completed' }) },
+      read: async () => reportBytes,
+    },
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = `http://127.0.0.1:${server.address().port}/scans/${id}`;
+  const response = await fetch(address);
+  assert.equal(response.status, 200);
+  const page = await response.text();
+  assert.match(page, /Static HTML summary/);
+  assert.match(page, /Provisional static score: 0 · Coverage: 100%/);
+  assert.match(page, /Suggested fixes/);
+  assert.match(page, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(page, /<script>/);
+  assert.match(page, /See 4 more in the full report/);
+  assert.match(page, /Open report/);
+
+  reportBytes = Buffer.from('invalid report');
+  const fallback = await fetch(address);
+  assert.equal(fallback.status, 200);
+  const fallbackPage = await fallback.text();
+  assert.match(fallbackPage, /report summary is unavailable/);
+  assert.match(fallbackPage, /Open report/);
 });

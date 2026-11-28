@@ -704,3 +704,272 @@ eight submissions complete after the lock is released.
 
 All 78 tests and the restore drill passed locally using PostgreSQL 17
 Alpine. Hosted CI was skipped while billing remained unverified.
+
+## Separate local fixture worker
+
+The loopback service can queue scans for a standalone fixture worker using
+the same durable leases and checksum-verified reports. The web service
+keeps its embedded worker by default. In separate-worker mode the process
+test verifies that a submission stays queued before the worker starts,
+that the worker completes it and the API serves the report, and that the
+worker exits cleanly on SIGTERM.
+
+`bash test/postgres-docker.sh` passed all 79 tests on the pinned PostgreSQL
+image and verified backup and restore. Coverage passed the CI thresholds.
+The standalone worker uses PostgreSQL directly. The broker and independent
+egress controls remain pending. Chromium's sandbox failed to initialize in
+the development environment, so browser-rendered capture remains disabled.
+
+## Queue-backed isolated fixture capture
+
+The standalone local worker supports `--docker` to capture queued
+fixtures in the existing non-root, network-disabled scanner container.
+The host worker checks the fixture fingerprint before staging the input,
+limits capture time, reads back a bounded report, and finishes the job
+using its existing lease. The capture container runs without database
+configuration. The host worker retains direct PostgreSQL and Docker
+access. See the production architecture for local startup instructions.
+
+The isolated scanner smoke test passed. The pinned PostgreSQL suite
+passed all 79 tests with native capture and with Docker capture, and
+backup and restore passed in both runs. CI builds and verifies the image
+before exercising the API-to-container flow.
+
+## Recover from failed local fixture captures
+
+The scan status page now points operators to the scanner image and
+Docker daemon when troubleshooting capture failures. The process test
+queues an invalid UTF-8 fixture, checks that the API returns
+`fixture-scan-failed` with no report, and then verifies that the same
+worker successfully processes a valid submission. All 79 tests and
+PostgreSQL backup and restore passed in native and Docker capture modes.
+
+## Keep fixture jobs moving during expired lease cleanup
+
+The worker skips locked expired leases when marking jobs that exhausted
+their claims. Another queued job can proceed, and a later poll finalizes
+the expired job after its row lock is released. The PostgreSQL regression
+test reproduced a statement timeout before the change and verified both
+outcomes after the fix. All 79 tests and backup and restore passed with
+Docker fixture capture enabled.
+
+## Local fixture job broker
+
+The loopback service can authenticate a standalone worker with a separate
+broker token. The worker can claim a fixture and submit a bounded report
+or failure result without a database URL. PostgreSQL still enforces lease
+ownership and commits completion and report storage together.
+
+Tests cover unauthorized requests, invalid and oversized completions, stale
+leases, and checksum verification. The process test runs without database
+credentials in the worker and checks failure recovery and report delivery.
+All 80 tests, coverage gates, and PostgreSQL backup and restore passed
+with native and Docker fixture capture. Production worker authentication
+and public scanning remain separate milestones.
+
+## Show a report summary on completed scans
+
+The completed local scan page now shows the provisional static score,
+coverage, finding counts, and up to two suggested fixes. The page keeps
+its status and full report link if preview data is unavailable. The test
+verifies that finding text is escaped and that an invalid report leaves
+the status page usable. All 81 tests and PostgreSQL backup and restore
+passed with Docker fixture capture enabled.
+
+## Compare a completed scan with the previous report
+
+Completed PostgreSQL-backed scans now link directly to a comparison
+against the preceding saved report. The comparison follows the report
+history order, with the earlier result as the baseline. A scan with no
+earlier report displays only the full report link.
+
+The integration test verified the first scan has no comparison link,
+then scanned a changed fixture, followed the second scan's comparison
+link, and confirmed that it showed regressions. All 81 tests and
+PostgreSQL backup and restore passed with Docker fixture capture enabled.
+
+## Compare static assessments and export remediation work
+
+The browser comparison and CLI HTML comparison show each report's
+recalculated provisional score and coverage. A score is withheld when
+required evidence is incomplete. Reports without assessment metadata
+remain comparable. The JSON comparison contract is unchanged.
+
+Saved local reports also offer a plain-text remediation worklist.
+Each failed check includes its rule version, evidence location, observed
+result, suggested fix, and acceptance check. The export identifies the
+single-document static scope and provides an empty state for clean reports.
+The local service test verifies both downloads and the report link.
+All 82 tests and PostgreSQL backup and restore passed with Docker fixture
+capture enabled.
+
+## Summarize remediation results for clients
+
+The HTML comparison now counts verified fixes, regressions, persistent
+failures, and changes to rule versions or applicability. It verifies a
+fix only when a failing check passes on the same rule version. Unchanged
+failures are counted even when the comparison has no detailed changes.
+The summary covers static HTML checks. All 82 tests and PostgreSQL
+backup and restore passed with Docker fixture capture enabled.
+
+## Download a client comparison as standalone HTML
+
+The browser comparison offers a standalone HTML download with both
+report IDs, the verification summary, static assessments and detailed
+findings. The file includes its styles and can be opened offline. The
+local service test follows the download link and verifies attachment
+headers, report references and the absence of linked resources. All 82
+tests and PostgreSQL backup and restore passed with Docker capture.
+
+## Download a standalone scan report
+
+Each saved scan now offers an HTML download with its report ID, static
+assessment, findings, evidence and verification guidance. It uses the
+same report content and escaping as the browser view and opens offline
+without links to the local service. The local service test verifies the
+download and its contents. All 82 tests and PostgreSQL backup and restore
+passed with Docker fixture capture enabled.
+
+## Explain why a failed check matters
+
+The report and downloadable remediation worklist now explain why each
+supported static finding matters. Each explanation is tied to the same
+versioned rule guidance used for verification. These explanations
+describe the purpose of the underlying HTML feature. The scanner
+continues to report observed static evidence. All 82 tests and
+PostgreSQL backup and restore passed with Docker fixture capture.
+
+## Order the remediation worklist by applicability
+
+The worklist presents essential page checks first, followed by checks
+for features present on the page. Failed checks from other rule versions
+or rule sets appear in a separate section. This ordering uses the static
+assessment's applicability rules and leaves scoring unchanged. All 83
+tests and PostgreSQL backup and restore passed with Docker fixture capture.
+
+## Export remediation work as CSV
+
+The report offers a CSV worklist alongside the plain-text download.
+Each row carries its report ID, page scope, worklist group, evidence,
+suggested fix and acceptance check. The exporter quotes fields and
+neutralizes formula-like cell values. Tests cover download headers,
+group ordering, quoted and multiline text, formula-like text, and
+clean reports. All 84 tests and PostgreSQL backup and restore passed
+with Docker fixture capture.
+
+## Export an agent repair handoff
+
+Saved reports now offer a versioned JSON handoff with the target scope,
+rule and version, observed evidence, suggested change and acceptance
+check for each failed rule. It describes an owner-authorized workflow
+that proposes a reviewable change and requires approval before
+publishing. The browser test downloads the handoff and confirms that
+its tasks map to passing results at the same rule version in a second
+controlled fixture capture. An external coding agent did not perform
+those repairs. All 84 tests and PostgreSQL backup and restore passed
+with Docker fixture capture.
+
+## Verify repair handoffs against a rescan
+
+Run `node src/verify-repair.js repair.json before-report.json rescan-report.json`
+from the checkout. The command verifies that the assigned tasks match
+distinct failed rules in the original report. It reports each task as
+verified, failing or unverified and lists pass-to-fail regressions. A
+missing, revised or newly inapplicable rule stays unverified. The
+operator supplies reports for the same target.
+
+Exit status 0 indicates no unresolved assigned tasks or detected
+regressions. Status 2 indicates unresolved tasks or a regression.
+Status 1 indicates invalid input. All 85 tests and PostgreSQL backup
+and restore passed with Docker fixture capture enabled.
+
+## Bind repair handoffs to the original report
+
+New repair downloads use schema version 2 and include a SHA-256 digest
+of the original saved report's JSON content. The verifier rejects a
+different baseline even when it contains the same failed rules.
+Version 1 handoffs remain readable and report that baseline matching
+used failed rules only. The digest binds the supplied baseline content.
+The operator still supplies a rescan for the same page. All 85 tests
+and PostgreSQL backup and restore passed with Docker capture enabled.
+
+## Download repair verification from the comparison page
+
+The browser comparison offers a JSON verification attachment for the
+two selected reports. It uses the same verifier as the CLI, derives
+tasks from the selected baseline, and identifies both reports. The
+browser test verifies a repair and a regression by comparing the same
+pair in both directions. All 85 tests and PostgreSQL backup and restore
+passed with Docker fixture capture.
+
+## Client-facing comparison layout
+
+The comparison now leads with verification results and a before-and-after
+assessment, then presents the detailed findings. The standalone HTML
+uses the same responsive layout, embedded styles and print rules.
+All 85 tests and PostgreSQL backup and restore passed with Docker capture.
+
+## Interactive local scanner and report interface
+
+The local scanner, scan status, readiness report, and comparison now
+share responsive typography, panels and form controls. Findings can be
+filtered by status and expanded to show evidence. Comparison findings
+can be filtered by change type when multiple types are present. HTML
+downloads retain the native controls and embedded styles.
+
+Chromium verified the report filter, evidence toggle and download menu
+at 1280 px and 390 px without horizontal overflow. All 85 tests and
+PostgreSQL backup and restore passed with Docker fixture capture.
+
+## Explore a sample report and copy selected results
+
+The scanner home page links to a read-only sample built from the two
+controlled regression fixtures. Visitors can inspect the baseline,
+open the agent repair handoff, and see the six verified static fixes.
+The sample creates no history entries.
+
+Readiness and comparison reports offer separate copy controls for the
+summary, evidence, repair brief, verification outcomes and scores.
+Standalone HTML carries the same controls. The browser test used a
+test clipboard to verify the copied payload and exercised manually
+selectable text when clipboard writes were blocked. All 85 tests and
+PostgreSQL backup and restore passed with Docker fixture capture.
+
+## Refine report clipboard feedback
+
+Copy controls now transition from the action label to a checkmark and
+confirmation inside the same button, then reset automatically. The
+button keeps its width and keyboard focus. Reduced-motion settings
+remove transitions, and the manual copy fallback remains selectable.
+Chromium verified the states, reset, reduced motion and fallback with
+a test clipboard. All 85 tests and PostgreSQL backup and restore passed
+with Docker fixture capture.
+
+## Scan a local set of HTML pages
+
+Run `node src/inspect-site-files.js site.json index.html services.html`
+with two to twenty operator-selected files. The command uses the
+existing per-document static scanner and groups failed rules by rule
+ID and version, with each affected document and its evidence. The
+grouping shows repeated findings. A shared template cause requires
+additional evidence. The command creates a single output after all
+pages succeed and keeps any existing output file.
+
+The sample run scanned three checked-in documents and found four rule
+groups that affected two pages each. All 86 tests and PostgreSQL backup
+and restore passed with Docker fixture capture. Live crawling and
+rendered capture remain gated separately.
+
+## Compare two local page-set scans
+
+Run `node src/compare-site-files.js before.json after.json` with snapshots
+from the local multi-page scanner. Use stable input names across runs.
+The comparison matches exact document labels, lists added and removed
+documents, and records per-page improvements and regressions. With
+`--fail-on-regression`, it still emits the JSON and exits with status 2
+if a matched page has a pass-to-fail change. Added or removed documents
+are listed separately from matched-page changes.
+
+The test scanned two versions of a local page set and verified matched
+changes, added and removed pages, duplicate rejection, and exit status.
+All 87 tests and PostgreSQL backup and restore passed with Docker capture.
