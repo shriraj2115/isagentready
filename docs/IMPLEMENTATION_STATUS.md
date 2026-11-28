@@ -1217,3 +1217,6 @@ when more results are available. The cursor is resolved inside the
 authenticated workspace. Tests covered same-timestamp ordering across
 page boundaries, malformed cursors and cursors from another workspace.
 All 101 tests and PostgreSQL backup and restore passed.
+
+### Scanner workspace interface
+Updated the local fixture scanner, report history and sample comparison entry point with a responsive workspace layout. Reports and repair comparisons share the revised screen typography and header treatment. Offline exports retain embedded styles. Chromium rendered the scanner at 1360 and 390 pixels and both sample report views at 1360 pixels. The default test run passed 85 tests, with 16 environment-dependent skips.

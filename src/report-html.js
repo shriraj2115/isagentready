@@ -106,6 +106,34 @@ export function reportPage(title, content, { formAction = "'none'", styles = '',
     article, .panel { break-inside: avoid; }
   }
 ${styles}
+  @media screen {
+    body { background: #f4f5ef; color: #1d2926; font-family: Inter, system-ui, sans-serif; }
+    main { max-width: 73rem; }
+    .workspace-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.3rem; }
+    .workspace-nav strong { display: inline-flex; align-items: center; gap: .6rem; font-size: 1.18rem; letter-spacing: -.045em; }
+    .workspace-nav i { width: 1.6rem; height: 1.6rem; border-radius: .45rem; background: repeating-linear-gradient(120deg,#d7ff75 0 3px,#20352d 3px 7px); border: 4px solid #20352d; }
+    .workspace-nav a { font-size: .9rem; }
+    .report-header { position: relative; isolation: isolate; overflow: hidden; background-color: #182e28; background-image: linear-gradient(95deg,#162923 20%,transparent),repeating-linear-gradient(0deg,transparent 0 31px,#b8edac12 31px 32px),repeating-linear-gradient(90deg,transparent 0 31px,#b8edac12 31px 32px); }
+    .report-header h1 { font: 650 clamp(2.4rem,6vw,4.6rem)/1 system-ui,sans-serif; letter-spacing: -.065em; margin: .8rem 0 1.1rem; }
+    .report-header .report-brand { color: #dcff98; font: 650 .78rem/1.4 ui-monospace,monospace; letter-spacing: .12em; }
+    .scanner-hero > p { max-width: 35rem; }
+    .scanner-hero form { margin-top: 1.6rem; }
+    .scanner-hero button { background: #dcff98; color: #172a21; border-color: transparent; padding: .72rem 1.1rem; }
+    .scanner-hero button:hover { background: #efffc9; }
+    .radar { position: absolute; z-index: -1; width: 17rem; aspect-ratio: 1; right: 5%; top: 50%; transform: translateY(-50%); border-radius: 50%; border: 1px solid #abcfa557; background: repeating-radial-gradient(circle,transparent 0 24px,#cbefae45 24px 25px),conic-gradient(from 25deg,transparent 65%,#cbfb8844 99%,#dcff98); }
+    .radar::before,.radar::after { content: ''; position: absolute; background: #c8eea940; }
+    .radar::before { width: 100%; height: 1px; top: 50%; }
+    .radar::after { height: 100%; width: 1px; left: 50%; }
+    .radar span { position: absolute; left: 65%; top: 22%; width: .5rem; height: .5rem; border-radius: 50%; background: #ddff9a; box-shadow: 0 0 0 .35rem #d6ff8c24, -4rem 5.2rem 0 -.09rem #ddff9a; }
+    .panel,article,.verification,.assessment { box-shadow: 0 3px 12px #182c2008; }
+    .repair-card { background: #eaf0de; }
+    .repair-card p { max-width: 36ch; }
+    .repair-card a { font-weight: 650; }
+    .finding-browser > ul[aria-label="Finding summary"] { display: flex; flex-wrap: wrap; gap: .6rem; list-style: none; padding: 0; }
+    .finding-browser > ul[aria-label="Finding summary"] li { background: white; border: 1px solid #ccd6cb; border-radius: .6rem; padding: .55rem .9rem; font-variant-numeric: tabular-nums; }
+    @media (max-width: 58rem) { .radar { width: 11rem; right: -4rem; opacity: .3; } .scanner-hero > p { max-width: 80%; } }
+    @media (max-width: 36rem) { .radar { top: 22%; } .scanner-hero .hero-link { margin-left: 0; padding: .4rem; } }
+  }
 </style>
 <main>
 ${content}</main>

@@ -33,12 +33,15 @@ function renderIndex(recent, jobs) {
   });
   const jobHistory = jobItems ? `<section class="panel" aria-labelledby="jobs"><h2 id="jobs">Recent scans</h2>
 ${jobItems.length ? `<ul class="history">${jobItems.join('')}</ul>` : '<p>No scans yet.</p>'}</section>` : '';
-  return reportPage('IsAgentReady local scanner', `<header class="report-header"><p class="report-brand">IsAgentReady</p><h1>Local scanner</h1>
-<p>Scan the HTML fixture configured by the operator.</p>
+  return reportPage('IsAgentReady local scanner', `<nav class="workspace-nav" aria-label="Workspace"><strong><i aria-hidden="true"></i>IsAgentReady</strong><a href="#history">Report history</a></nav>
+<header class="report-header scanner-hero"><p class="report-brand">Local scanner</p><h1>Agent readiness<br>workspace</h1>
+<p>Scan the configured HTML fixture to see what an agent can read and what your team can repair.</p>
 <form method="post" action="/reports"><button>Scan fixture</button>
 <a class="hero-link" href="/sample">Explore a sample report</a></form>
+<div class="radar" aria-hidden="true"><span></span></div>
 </header><div class="layout">
-${jobHistory}<section class="panel" aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section></div>`,
+${jobHistory}<section class="panel" aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section>
+<section class="panel repair-card"><h2>Repair verification</h2><p>Inspect a sample repair, compare both scans, and see which fixes passed verification.</p><a href="/sample/comparison">Explore the comparison <span aria-hidden="true">↗</span></a></section></div>`,
   { formAction: "'self'" });
 }
 
