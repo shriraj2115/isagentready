@@ -12,6 +12,25 @@ const blockerLabels = {
   'unevaluated-status': 'Rule has no usable result',
 };
 
+function discoveryPanel(discovery) {
+  if (discovery?.version !== 1) return '';
+  const signals = [
+    ['feeds', 'RSS or Atom feeds', 'A feed reader can look here for published entries.'],
+    ['json', 'JSON or JSON-LD alternatives', 'A client can request a structured representation of the page.'],
+    ['markdown', 'Markdown alternatives', 'A text-based reader can request a Markdown representation.'],
+    ['languages', 'Language alternatives', 'A client can discover a link labeled for another language or locale.'],
+  ];
+  if (!signals.every(([key]) => Number.isSafeInteger(discovery[key]) && discovery[key] >= 0)) return '';
+  const rows = signals.map(([key, label, meaning]) =>
+    `<dt><strong>${label}</strong> · ${discovery[key]} declared</dt><dd>${meaning}</dd>`).join('');
+  const brief = signals.map(([key, label]) => label + ': ' + discovery[key] + ' declared').join('\n');
+  return `<section class="panel" aria-labelledby="discovery"><h2 id="discovery">What can a machine reader discover?</h2>
+<p>Counts come from alternate links in the HTML head. A single link can serve multiple purposes. These optional declarations are outside the foundation score.</p>
+<dl>${rows}</dl><details><summary>How to verify these signals</summary>
+<p>Inspect <code>head &gt; link[rel~="alternate"]</code>. Open each intended destination and check its response type, content and language against the declaration. This scan reads the markup only.</p></details>
+<div class="copy-actions">${reportCopyButton('Copy discovery evidence', brief + '\nSource: alternate links in the HTML head. Destination content unverified.')}</div></section>`;
+}
+
 export function renderReport(report, { reportId, downloadUrl, worklistUrl, worklistCsvUrl, repairHandoffUrl, htmlDownloadUrl, sampleComparisonUrl } = {}) {
   const scopes = new Map([
     ['offline-static-html', 'Local HTML file'],
@@ -68,6 +87,7 @@ ${withheld}
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
 </header>
 ${assessmentSection}
+${discoveryPanel(report.discovery)}
 ${sampleComparisonUrl ? `<section class="panel" aria-labelledby="sample-rescan">
 <h2 id="sample-rescan">See what the rescan verified</h2>
 <p>This sample uses two versions of a controlled page.</p>

@@ -74,7 +74,7 @@ function mainObservation(body) {
  * Extract bounded, static HTML observations without executing code or
  * retaining page content. The caller supplies bytes already decoded as UTF-8.
  */
-export function inspectHtml(html) {
+export function inspectDocument(html) {
   if (typeof html !== 'string') throw new TypeError('Expected decoded HTML');
   if (Buffer.byteLength(html, 'utf8') > MAX_DOCUMENT_BYTES) {
     throw new RangeError('HTML exceeds the static inspection byte limit');
@@ -86,9 +86,21 @@ export function inspectHtml(html) {
   const body = root.childNodes.find((node) => node.tagName === 'body' || node.tagName === 'frameset');
   const description = { count: 0 };
   const canonical = { count: 0 };
+  const discovery = { version: 1, feeds: 0, json: 0, markdown: 0, languages: 0 };
   let title;
 
   for (const node of head.childNodes) {
+    if (node.tagName === 'link' && attr(node, 'rel')?.toLowerCase().split(/[\t\n\f\r ]+/).includes('alternate')) {
+      const href = attr(node, 'href')?.trim();
+      if (href && !href.startsWith('#') && URL.canParse(href, 'https://example.invalid/') &&
+          ['https:', 'http:'].includes(new URL(href, 'https://example.invalid/').protocol)) {
+        const media = attr(node, 'type')?.split(';')[0].trim().toLowerCase();
+        if (['application/rss+xml', 'application/atom+xml'].includes(media)) discovery.feeds++;
+        if (['application/json', 'application/ld+json'].includes(media)) discovery.json++;
+        if (media === 'text/markdown') discovery.markdown++;
+        if (attr(node, 'hreflang')?.trim()) discovery.languages++;
+      }
+    }
     if (node.tagName === 'title') {
       title ??= node.childNodes.find((child) => child.nodeName === '#text')?.value ?? '';
     }
@@ -102,7 +114,7 @@ export function inspectHtml(html) {
     }
   }
 
-  return [
+  const findings = [
     finding('document-language', 'html[lang]', presence(attr(root, 'lang')),
       'Declare the document language on the html element.'),
     finding('document-title', 'head > title', presence(title),
@@ -116,4 +128,9 @@ export function inspectHtml(html) {
     finding('main-landmark', 'body main, body [role="main"]', mainObservation(body),
       'Identify one primary content region with a main element or an explicit main role.'),
   ];
+  return { findings, discovery };
+}
+
+export function inspectHtml(html) {
+  return inspectDocument(html).findings;
 }
