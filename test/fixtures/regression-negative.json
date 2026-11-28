@@ -46,6 +46,14 @@
       "locator": "head > meta[name=\"robots\"]",
       "observation": "indexing restriction declared",
       "guidance": "Syntax only. Confirm indexing intent with the owner. HTTP headers and crawler-specific directives require separate review."
+    },
+    {
+      "id": "image-alt-coverage",
+      "version": 1,
+      "title": "Image alt attributes",
+      "locator": "body img",
+      "observation": "0 of 1 have alt",
+      "guidance": "Attribute presence only. Empty alt counts as present for decorative images. Review the meaning of each alternative in context."
     }
   ],
   "findings": [

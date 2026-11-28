@@ -1267,3 +1267,6 @@ Version 1 adds unscored presence or syntax evidence and updates both regression 
 
 ### robots-noindex static observation
 Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 92 with 16 skips.
+
+### image-alt-coverage static observation
+Version 1 adds unscored presence or syntax evidence and updates both regression baselines. Node tests passed 93 with 16 skips.

@@ -22,5 +22,19 @@ export function inspectSupplemental(head, body) {
   record('robots-noindex', 'Generic robots meta directive', 'head > meta[name="robots"]',
     robots.includes('noindex') || robots.includes('none') ? 'indexing restriction declared' : 'no explicit noindex detected',
     'Syntax only. Confirm indexing intent with the owner. HTTP headers and crawler-specific directives require separate review.');
+  const pending = [body];
+  let images = 0;
+  let missingAlt = 0;
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.tagName === 'img' && node.namespaceURI === 'http://www.w3.org/1999/xhtml') {
+      images++;
+      if (attr(node, 'alt') === undefined) missingAlt++;
+    }
+    for (const child of node.childNodes ?? []) pending.push(child);
+  }
+  record('image-alt-coverage', 'Image alt attributes', 'body img',
+    images ? (images - missingAlt) + ' of ' + images + ' have alt' : 'no images in body',
+    'Attribute presence only. Empty alt counts as present for decorative images. Review the meaning of each alternative in context.');
   return checks;
 }

@@ -23,3 +23,7 @@ test('open-graph-basics fixture observations', () => {
 test('robots-noindex fixture observations', () => {
   verifyRule('robots-noindex', 'no explicit noindex detected', 'indexing restriction declared');
 });
+
+test('image-alt-coverage fixture observations', () => {
+  verifyRule('image-alt-coverage', '1 of 1 have alt', '0 of 1 have alt');
+});

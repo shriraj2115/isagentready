@@ -1,4 +1,5 @@
 export const supplementalRuleVersions = Object.freeze({
+  'image-alt-coverage': 1,
   'robots-noindex': 1,
   'open-graph-basics': 1,
   'viewport-meta': 1,
