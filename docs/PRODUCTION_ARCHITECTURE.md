@@ -300,3 +300,11 @@ full report export checks its report grant. Comparison and verification
 exports require grants for both reports. Workspace-token mode continues
 to expose the workspace-scoped REST API. The bundled browser sample
 uses synthetic fixtures and does not read saved reports.
+
+Workspace integrations can request `GET /v1/reports/{id}/repair` for the
+versioned handoff and `GET /v1/reports/{id}/verification?rescan={id}`
+for the outcome against a selected rescan. Analytics and agent clients
+use the same workspace bearer token as normal report reads. The
+verification endpoint requires distinct IDs and full access to both
+reports. A locked report yields 403 with its preview URL. Reports
+owned by another workspace yield 404. Supply a rescan of the same page.

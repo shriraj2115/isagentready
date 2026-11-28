@@ -90,6 +90,11 @@ function renderJob(job, preview, previousReportId) {
   { formAction: "'self'" });
 }
 
+function repairVerificationResult(before, after, beforeId, afterId) {
+  const handoff = reportRepairHandoff(before, beforeId);
+  return { ...verifyRepairHandoff(handoff, before, after), rescanReportId: afterId };
+}
+
 async function loadReport(store, id, requireEntitlement = false, workspace = '') {
   const bytes = requireEntitlement ? await store.readEntitled(id, workspace) : await store.read(id, workspace);
   const report = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
@@ -239,22 +244,45 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     }
 
     if (api) {
-      const reportPath = request.url.startsWith('/v1/reports/') ? request.url.slice('/v1/reports/'.length) : '';
-      const preview = reportPath.endsWith('/preview');
-      const id = reportFile.exec((preview ? reportPath.slice(0, -'/preview'.length) : reportPath) + '.json')?.[1];
-      if (!id) return send(404, '{"error":"not-found"}', 'application/json');
+      const queryStart = request.url.indexOf('?');
+      const pathname = queryStart === -1 ? request.url : request.url.slice(0, queryStart);
+      const reportPath = pathname.startsWith('/v1/reports/') ? pathname.slice('/v1/reports/'.length) : '';
+      const [document, view, extra] = reportPath.split('/');
+      const id = reportFile.exec(document + '.json')?.[1];
+      const verification = view === 'verification';
+      if (!id || extra !== undefined || ![undefined, 'preview', 'repair', 'verification'].includes(view) ||
+          (queryStart !== -1 && !verification)) return json(404, { error: 'not-found' });
       if (request.method !== 'GET') {
         response.setHeader('allow', 'GET');
-        return send(405, '{"error":"method-not-allowed"}', 'application/json');
+        return json(405, { error: 'method-not-allowed' });
       }
+
+      let rescanId;
+      if (verification) {
+        const query = new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1));
+        rescanId = reportFile.exec(query.get('rescan') + '.json')?.[1];
+        if (query.size !== 1 || !rescanId || rescanId === id) {
+          return json(400, { error: 'invalid-rescan' });
+        }
+      }
+      let requestedReport = id;
       try {
-        const entitledRead = !preview && (requireReportEntitlement || Boolean(workspaces));
+        const entitledRead = view !== 'preview' && (requireReportEntitlement || Boolean(workspaces));
         const report = await loadReport(store, id, entitledRead, workspace);
-        return send(200, JSON.stringify(preview ? reportPreview(report) : report), 'application/json');
+        if (view === 'preview') return json(200, reportPreview(report));
+        if (view === 'repair') return json(200, reportRepairHandoff(report, id));
+        if (verification) {
+          requestedReport = rescanId;
+          const rescan = await loadReport(store, rescanId, entitledRead, workspace);
+          return json(200, repairVerificationResult(report, rescan, id, rescanId));
+        }
+        return json(200, report);
       } catch (error) {
-        if (error.code === 'ENOENT') return send(404, '{"error":"not-found"}', 'application/json');
-        if (error.code === 'REPORT_LOCKED') return json(403, { error: 'report-locked', previewUrl: '/v1/reports/' + id + '/preview' });
-        return send(500, '{"error":"report-unavailable"}', 'application/json');
+        if (error.code === 'ENOENT') return json(404, { error: 'not-found' });
+        if (error.code === 'REPORT_LOCKED') {
+          return json(403, { error: 'report-locked', previewUrl: '/v1/reports/' + requestedReport + '/preview' });
+        }
+        return json(500, { error: 'report-unavailable' });
       }
     }
 
@@ -319,9 +347,8 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
         }
         const [before, after] = await Promise.all(ids.map((id) => loadReport(store, id, requireReportEntitlement)));
         if (downloadVerification) {
-          const handoff = reportRepairHandoff(before, ids[0]);
-          const result = verifyRepairHandoff(handoff, before, after);
-          const content = JSON.stringify({ ...result, rescanReportId: ids[1] }, null, 2) + '\n';
+          const result = repairVerificationResult(before, after, ...ids);
+          const content = JSON.stringify(result, null, 2) + '\n';
           response.setHeader('content-disposition', `attachment; filename="isagentready-${ids[1]}-verification.json"`);
           return send(200, content, 'application/json');
         }

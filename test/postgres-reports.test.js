@@ -524,8 +524,9 @@ test('workspace credentials isolate idempotency, scan writes and report access',
     assert.equal((await request(path, beta)).status, 404);
   }
 
+  const rescan = await submit(beta, 'rescan-own');
   const run = promisify(execFile);
-  for (let index = 0; index < 2; index++) {
+  for (let index = 0; index < 3; index++) {
     const worker = await run(process.execPath, ['src/run-brokered-fixture.js', socket, fixture], { env: {}, timeout: 8000 });
     assert.deepEqual(JSON.parse(worker.stdout), { outcome: 'completed' });
   }
@@ -540,6 +541,9 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   assert.equal((await request(betaReport + '/preview', alpha)).status, 404);
   assert.equal((await request(betaReport + '/preview', beta)).status, 200);
   assert.equal((await request(betaReport, beta)).status, 403);
+  assert.equal((await request(betaReport + '/repair', beta)).status, 403);
+  assert.equal((await request(betaReport + '/repair', alpha)).status, 404);
+  assert.equal((await request(betaReport + '/repair', undefined)).status, 401);
   assert.equal((await request(betaReport + '/unlock', beta, { method: 'POST' })).status, 404);
 
   const store = await postgresReportStore(connection);
@@ -548,6 +552,26 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   const opened = await request(betaReport, beta);
   assert.equal(opened.status, 200);
   assert.equal((await opened.json()).assessment.score, 100);
+  const repair = await request(betaReport + '/repair', beta);
+  assert.equal(repair.status, 200);
+  assert.equal((await repair.json()).reportId, b.id);
+  assert.equal((await request(betaReport + '/repair', beta, { method: 'POST' })).status, 405);
+
+  const verificationPath = betaReport + '/verification';
+  assert.equal((await request(verificationPath, beta)).status, 400);
+  assert.equal((await request(verificationPath + '?rescan=' + b.id, beta)).status, 400);
+  assert.equal((await request(verificationPath + '?rescan=' + a.id, beta)).status, 404);
+  const verifyRescan = () => request(verificationPath + '?rescan=' + rescan.id, beta);
+  const lockedRescan = await verifyRescan();
+  assert.equal(lockedRescan.status, 403);
+  assert.equal((await lockedRescan.json()).previewUrl, '/v1/reports/' + rescan.id + '/preview');
+  assert.equal(await store.grantReportAccess(rescan.id), true);
+  const verification = await verifyRescan();
+  assert.equal(verification.status, 200);
+  const { baselineReportId, rescanReportId, regressions } = await verification.json();
+  assert.equal(baselineReportId, b.id);
+  assert.equal(rescanReportId, rescan.id);
+  assert.deepEqual(regressions, []);
   assert.equal((await request(betaReport, alpha)).status, 404);
   assert.equal((await request(alphaReport, alpha)).status, 403);
   await assert.rejects(store.read(b.id), { code: 'ENOENT' });

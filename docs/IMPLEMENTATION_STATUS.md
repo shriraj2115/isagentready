@@ -1141,3 +1141,12 @@ for a comparison or verification download.
 All 98 tests and the PostgreSQL restore drill passed. The isolated
 fixture scanner, offline Docker trainer, five controlled benchmark
 suites, and both static report baselines also passed.
+
+## Retrieve repair handoffs through the workspace API
+
+Workspace clients can retrieve a versioned repair handoff and verify
+it against a selected rescan over REST. The API applies workspace
+ownership and full report grants to the baseline and rescan. The
+integration test exercises missing credentials, cross-workspace access,
+locked reports and successful verification with both grants. All 98
+tests, coverage gates and PostgreSQL backup and restore passed.
