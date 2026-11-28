@@ -1192,3 +1192,12 @@ original job, and cancelled jobs still count. The concurrency test
 verified a single admission at the limit, workspace isolation, HTTP
 429 with the reset timestamp, and admission in a new period. All
 101 tests and PostgreSQL backup and restore passed.
+
+## Expose current monthly workspace usage
+
+The workspace API exposes used scans, configured limit, remaining
+capacity and UTC period boundaries at `GET /v1/usage`. Reads use the
+same month bounds as quota admission and are scoped by the bearer
+token. Tests verified required authentication, read-only behavior,
+workspace-specific counts, unlimited workspaces and month rollover.
+All 101 tests and PostgreSQL backup and restore passed.

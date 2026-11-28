@@ -1108,13 +1108,28 @@ test('charges new workspace jobs once per UTC month across API instances', {
   assert.equal((await second.jobs.submit(key, fingerprint, workspace)).id, id);
 
   const token = 'quota-alpha-testing-credential-123';
+  const otherToken = 'quota-beta-testing-credential-123';
   const server = createLocalReportServer({
-    store: second, fixture, workspaceTokens: JSON.stringify({ [workspace]: token }),
+    store: second, fixture, workspaceTokens: JSON.stringify({ [workspace]: token, 'quota-beta': otherToken }),
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
+  const usageUrl = origin + '/v1/usage';
+  const usageRequest = (credential, method = 'GET') => fetch(usageUrl, {
+    method, headers: { authorization: 'Bearer ' + credential },
+  });
+  assert.equal((await fetch(usageUrl)).status, 401);
+  assert.equal((await usageRequest(token, 'POST')).status, 405);
+  const usageResponse = await usageRequest(token);
+  assert.equal(usageResponse.status, 200);
+  const usage = await usageResponse.json();
+  assert.deepEqual([usage.used, usage.limit, usage.remaining], [1, 1, 0]);
+  assert.match(usage.startsAt, /^\d{4}-\d{2}-01T00:00:00\.000Z$/);
+  const otherUsage = await (await usageRequest(otherToken)).json();
+  assert.deepEqual([otherUsage.used, otherUsage.limit, otherUsage.remaining], [0, null, null]);
+
   const blocked = await fetch(origin + '/v1/scans', {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'idempotency-key': 'monthly-blocked' },
   });
@@ -1129,6 +1144,9 @@ test('charges new workspace jobs once per UTC month across API instances', {
     UPDATE fixture_scan_jobs SET created_at = date_trunc('month', now(), 'UTC') - interval '1 second'
     WHERE id = $1
   `, [id]);
+  const resetUsage = await (await usageRequest(token)).json();
+  assert.deepEqual([resetUsage.used, resetUsage.limit, resetUsage.remaining], [0, 1, 1]);
+  assert.equal(resetUsage.resetsAt, result.resetsAt);
   const resumed = await second.jobs.submit('monthly-resumed', fingerprint, workspace);
   assert.ok(resumed.id);
   assert.equal((await first.jobs.cancel(resumed.id, workspace)).state, 'cancelled');

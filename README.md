@@ -77,6 +77,7 @@ Workspace mode serves the REST API with operator-managed bearer tokens. The loca
 | Poll or cancel an active scan | `GET /v1/scans/{id}` or `DELETE /v1/scans/{id}` |
 | View a preview or a granted full report | `GET /v1/reports/{id}/preview` or `GET /v1/reports/{id}` |
 | Read the agent repair handoff | `GET /v1/reports/{id}/repair` |
+| Read the current workspace’s monthly scan usage | `GET /v1/usage` |
 | Verify against a second report | `GET /v1/reports/{id}/verification?rescan={id}` |
 
 Default limits are **100 active jobs globally**, **10 active jobs per workspace**, and **60 scan submissions per minute per workspace**. Monthly UTC quotas can be configured per workspace. Monthly quotas count new jobs. The request-rate limit also counts idempotent replays. Full workspace report access requires ownership and a grant. Verification requires access to both reports. Pricing and subscriptions remain separate product work.

@@ -183,6 +183,19 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       }
     }
 
+    if (request.url === '/v1/usage') {
+      if (!workspace) return json(404, { error: 'not-found' });
+      if (request.method !== 'GET') {
+        response.setHeader('allow', 'GET');
+        return json(405, { error: 'method-not-allowed' });
+      }
+      try {
+        return json(200, await store.jobs.monthlyUsage(workspace));
+      } catch {
+        return json(503, { error: 'usage-unavailable' });
+      }
+    }
+
     if (operations) {
       if (!expected || !store.jobs) return json(404, { error: 'not-found' });
       if (request.method !== 'GET') {

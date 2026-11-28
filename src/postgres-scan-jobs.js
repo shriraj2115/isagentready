@@ -54,8 +54,34 @@ export const scanJobSchema = `
     ON fixture_scan_jobs (workspace_id) WHERE state IN ('queued', 'running');
 `;
 
+const monthlyPeriod = `
+  WITH period AS (
+    SELECT date_trunc('month', statement_timestamp() AT TIME ZONE 'UTC') AS start_utc
+  ), bounds AS (
+    SELECT start_utc AT TIME ZONE 'UTC' AS starts_at,
+      (start_utc + interval '1 month') AT TIME ZONE 'UTC' AS resets_at
+    FROM period
+  )
+`;
+
 export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, maxPendingPerWorkspace, maxRequestsPerMinute, monthlyLimits }) {
   return {
+    async monthlyUsage(workspace) {
+      const { rows: [usage] } = await pool.query(`
+        ${monthlyPeriod}
+        SELECT starts_at, resets_at, (
+          SELECT count(*)::float8 FROM fixture_scan_jobs
+          WHERE workspace_id = $1 AND created_at >= starts_at AND created_at < resets_at
+        ) AS used
+        FROM bounds
+      `, [workspace]);
+      const limit = monthlyLimits.get(workspace) ?? null;
+      return {
+        used: usage.used, limit,
+        remaining: limit === null ? null : Math.max(0, limit - usage.used),
+        startsAt: usage.starts_at, resetsAt: usage.resets_at,
+      };
+    },
     async takeWorkspaceSubmission(workspace) {
       const { rowCount } = await admissionPool.query(`
         INSERT INTO fixture_workspace_scan_rate AS rate (workspace_id, window_started_at, request_count)
@@ -104,17 +130,14 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, 
             const monthlyLimit = monthlyLimits.get(workspace);
             if (monthlyLimit !== undefined) {
               const { rows: [usage] } = await client.query(`
-                WITH period AS (
-                  SELECT date_trunc('month', statement_timestamp() AT TIME ZONE 'UTC') AS start_utc
-                )
-                SELECT statement_timestamp()::text AS admitted_at,
-                  ((start_utc + interval '1 month') AT TIME ZONE 'UTC') AS resets_at,
+                ${monthlyPeriod}
+                SELECT statement_timestamp()::text AS admitted_at, resets_at,
                   EXISTS (
                     SELECT 1 FROM fixture_scan_jobs
-                    WHERE workspace_id = $1 AND created_at >= start_utc AT TIME ZONE 'UTC'
+                    WHERE workspace_id = $1 AND created_at >= starts_at AND created_at < resets_at
                     OFFSET $2 LIMIT 1
                   ) AS full
-                FROM period
+                FROM bounds
               `, [workspace, monthlyLimit - 1]);
               if (usage.full) {
                 throw Object.assign(new Error('Workspace monthly scan quota exhausted'), {

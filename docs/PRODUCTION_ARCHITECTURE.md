@@ -353,3 +353,10 @@ and report reads remain available.
 
 This configuration is operator managed. It can carry limits assigned
 to plans once billing is integrated.
+
+Use `GET /v1/usage` with a workspace bearer token to read the current
+workspace's monthly usage. The response contains `used`, `limit`,
+`remaining`, `startsAt` and `resetsAt`. The period uses UTC calendar
+month boundaries. Workspaces with no configured quota return null
+for `limit` and `remaining`. The API derives workspace identity from
+the bearer token.
