@@ -166,10 +166,12 @@ test('HTML comparison renders all change types, escapes input and shows an empty
   for (const label of [
     'Rule set change', 'Regression', 'Improvement', 'Applicability change', 'Evidence change',
     '&lt;script&gt;', '&lt;before&gt;', '&lt;after&gt;', '6 changes', 'Version 1', 'Absent',
+    'Verified fixed: 1', 'Regressed: 1', 'Still failing: 1', 'Check scope or rule changed: 3',
   ]) assert.ok(output.stdout.includes(label), label);
   assert.doesNotMatch(output.stdout, /<script>/);
   const empty = run('compare-reports', '--html', before, before);
   assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /Still failing: 2/);
   assert.match(empty.stdout, /No changes detected/);
 });
 
@@ -221,4 +223,27 @@ test('strict baseline gate detects added, removed and revised rules', (t) => {
   assert.equal(ruleChanges.length, 3);
   assert.ok(ruleChanges.every(({ type }) => type === 'rule-set-change'));
   assert.equal(run('compare-reports', '--fail-on-regression', baseline, candidate).status, 0);
+});
+
+test('HTML compares recalculated assessments and distinguishes withheld and legacy scores', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'iar-assessment-compare-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const before = 'test/fixtures/regression-baseline.json';
+  const after = join(dir, 'after.json');
+  const report = JSON.parse(readFileSync('test/fixtures/regression-negative.json', 'utf8'));
+  report.assessment.score = 100;
+  report.findings = report.findings.filter(({ id }) => id !== 'document-title');
+  writeFileSync(after, JSON.stringify(report));
+
+  const html = run('compare-reports', '--html', before, after);
+  assert.equal(html.status, 0, html.stderr);
+  assert.match(html.stdout, /Provisional static foundation assessment/);
+  assert.match(html.stdout, /Before<\/th><td>100<\/td><td>100% \(6 of 6\)/);
+  assert.match(html.stdout, /After<\/th><td>Withheld<\/td><td>83% \(5 of 6\)/);
+
+  delete report.assessment;
+  writeFileSync(after, JSON.stringify(report));
+  const legacy = run('compare-reports', '--html', before, after);
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.match(legacy.stdout, /After<\/th><td>Unavailable<\/td><td>Unavailable/);
 });

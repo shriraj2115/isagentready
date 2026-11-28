@@ -23,7 +23,7 @@ try {
   }
   const [before, after] = await Promise.all(args.map(readReport));
   const comparison = compareReports(before, after);
-  process.stdout.write(options.has('--html') ? comparisonHtml(comparison) : JSON.stringify(comparison, null, 2) + '\n');
+  process.stdout.write(options.has('--html') ? comparisonHtml(comparison, { before, after }) : JSON.stringify(comparison, null, 2) + '\n');
   const anyChange = options.has('--fail-on-change') && comparison.changes.length > 0;
   const regression = options.has('--fail-on-regression') &&
     comparison.changes.some(({ type }) => type === 'regression');

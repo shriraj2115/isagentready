@@ -20,6 +20,8 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      - name: Verify isolated fixture scanning
+        run: bash test/fixture-scanner-docker.sh
       - name: Run tests and coverage with PostgreSQL
         run: bash test/postgres-docker.sh
       - name: Check the static scanner against positive and negative fixture baselines
@@ -35,5 +37,3 @@ jobs:
         run: npm run --silent benchmark
       - name: Verify offline Docker training
         run: bash test/trainer-docker.sh
-      - name: Verify isolated fixture scanning
-        run: bash test/fixture-scanner-docker.sh

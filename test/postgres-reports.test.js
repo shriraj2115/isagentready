@@ -12,9 +12,8 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   timeout: 12000,
 }, async (t) => {
   const { postgresReportStore } = await import('../src/postgres-report-store.js');
-  async function start() {
+  async function start(fixture = 'test/fixtures/regression-baseline.html') {
     const store = await postgresReportStore(process.env.ISAGENTREADY_TEST_DATABASE_URL);
-    const fixture = 'test/fixtures/regression-baseline.html';
     const server = createLocalReportServer({ fixture, store });
     const stopJobs = startFixtureJobs(store.jobs, fixture);
     const stop = async () => {
@@ -41,7 +40,10 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
     assert.equal(page.status, 200);
     const content = await page.text();
     path = /href="(\/reports\/[^"]+)">Open report/.exec(content)?.[1];
-    if (path) break;
+    if (path) {
+      assert.doesNotMatch(content, /Compare with previous report/);
+      break;
+    }
     assert.match(content, /Refresh status/);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -49,7 +51,7 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
   assert.equal((await fetch(first.origin + '/scans/invalid')).status, 404);
   await first.stop();
 
-  const reopened = await start();
+  const reopened = await start('test/fixtures/regression-negative.html');
   const history = await fetch(reopened.origin);
   assert.ok((await history.text()).includes(path));
   const download = await fetch(reopened.origin + path + '.json');
@@ -73,6 +75,30 @@ test('saves, reloads and exports fixture reports through PostgreSQL', {
     assert.deepEqual(await missing.json(), { error: 'not-found' });
   }
   assert.equal((await fetch(reopened.origin + '/reports/00000000-0000-0000-0000-000000000000')).status, 404);
+
+  const next = await fetch(reopened.origin + '/reports', {
+    method: 'POST', headers: { origin: reopened.origin }, redirect: 'manual',
+  });
+  assert.equal(next.status, 303);
+  const nextStatus = next.headers.get('location');
+  let compare;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const response = await fetch(reopened.origin + nextStatus);
+    assert.equal(response.status, 200);
+    compare = /href="(\/compare\?[^"]+)">Compare with previous report/.exec(await response.text())?.[1];
+    if (compare) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const before = path.split('/').at(-1);
+  const after = nextStatus.split('/').at(-1);
+  assert.equal(compare, `/compare?before=${before}&amp;after=${after}`);
+  const comparison = await fetch(reopened.origin + compare.replace('&amp;', '&'));
+  assert.equal(comparison.status, 200);
+  const comparisonPage = await comparison.text();
+  assert.match(comparisonPage, /Regression/);
+  assert.match(comparisonPage, /Regressed: 6/);
+  assert.match(comparisonPage, /Before<\/th><td>100<\/td><td>100% \(6 of 6\)/);
+  assert.match(comparisonPage, /After<\/th><td>0<\/td><td>100% \(6 of 6\)/);
 });
 
 test('enforces report grants across previews, full views, exports and comparisons', {
@@ -148,6 +174,14 @@ test('enforces report grants across previews, full views, exports and comparison
   assert.equal(download.status, 403);
   assert.equal(download.headers.get('content-disposition'), null);
   assert.equal((await service.get(compare)).status, 403);
+  for (const suffix of ['.html', '/worklist.txt', '/worklist.csv', '/repair.json']) {
+    const response = await service.get(html + suffix);
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get('content-disposition'), null);
+  }
+  for (const path of ['/compare/download', '/compare/verification.json']) {
+    assert.equal((await service.get(compare.replace('/compare', path))).status, 403);
+  }
   assert.equal((await service.get('/v1/reports/' + missing, token)).status, 404);
   assert.equal((await service.get('/reports/' + missing)).status, 404);
   await assert.rejects(() => grant(missing), { code: 1, stderr: 'Report not found.\n' });
@@ -162,6 +196,12 @@ test('enforces report grants across previews, full views, exports and comparison
   assert.equal((await service.get(compare)).status, 403);
   await grant(second);
   assert.equal((await service.get(compare)).status, 200);
+  for (const suffix of ['.html', '/worklist.txt', '/worklist.csv', '/repair.json']) {
+    assert.equal((await service.get(html + suffix)).status, 200);
+  }
+  for (const path of ['/compare/download', '/compare/verification.json']) {
+    assert.equal((await service.get(compare.replace('/compare', path))).status, 200);
+  }
   await service.stop();
 
   const restarted = await start();
@@ -355,6 +395,18 @@ test('reclaims expired leases and prevents a stale worker from completing a scan
   const last = await store.jobs.claim();
   assert.equal(last.id, submitted.id);
   await expire();
+
+  const unrelated = await store.jobs.submit('lease-test-unrelated', '0'.repeat(64));
+  await admin.query('BEGIN');
+  try {
+    await admin.query('SELECT id FROM fixture_scan_jobs WHERE id = $1 FOR UPDATE', [submitted.id]);
+    const next = await store.jobs.claim();
+    assert.equal(next.id, unrelated.id);
+    assert.equal((await store.jobs.status(submitted.id)).state, 'running');
+    assert.equal(await store.jobs.finish(next, null, 'fixture-scan-failed'), true);
+  } finally {
+    await admin.query('ROLLBACK');
+  }
   assert.equal(await store.jobs.claim(), undefined);
   assert.deepEqual(await store.jobs.status(submitted.id), {
     id: submitted.id, state: 'failed', error_code: 'retry-limit',
@@ -477,8 +529,9 @@ test('workspace credentials isolate idempotency, scan writes and report access',
     assert.equal((await request(path, beta)).status, 404);
   }
 
+  const rescan = await submit(beta, 'rescan-own');
   const run = promisify(execFile);
-  for (let index = 0; index < 2; index++) {
+  for (let index = 0; index < 3; index++) {
     const worker = await run(process.execPath, ['src/run-brokered-fixture.js', socket, fixture], { env: {}, timeout: 8000 });
     assert.deepEqual(JSON.parse(worker.stdout), { outcome: 'completed' });
   }
@@ -493,6 +546,9 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   assert.equal((await request(betaReport + '/preview', alpha)).status, 404);
   assert.equal((await request(betaReport + '/preview', beta)).status, 200);
   assert.equal((await request(betaReport, beta)).status, 403);
+  assert.equal((await request(betaReport + '/repair', beta)).status, 403);
+  assert.equal((await request(betaReport + '/repair', alpha)).status, 404);
+  assert.equal((await request(betaReport + '/repair', undefined)).status, 401);
   assert.equal((await request(betaReport + '/unlock', beta, { method: 'POST' })).status, 404);
 
   const store = await postgresReportStore(connection);
@@ -501,6 +557,26 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   const opened = await request(betaReport, beta);
   assert.equal(opened.status, 200);
   assert.equal((await opened.json()).assessment.score, 100);
+  const repair = await request(betaReport + '/repair', beta);
+  assert.equal(repair.status, 200);
+  assert.equal((await repair.json()).reportId, b.id);
+  assert.equal((await request(betaReport + '/repair', beta, { method: 'POST' })).status, 405);
+
+  const verificationPath = betaReport + '/verification';
+  assert.equal((await request(verificationPath, beta)).status, 400);
+  assert.equal((await request(verificationPath + '?rescan=' + b.id, beta)).status, 400);
+  assert.equal((await request(verificationPath + '?rescan=' + a.id, beta)).status, 404);
+  const verifyRescan = () => request(verificationPath + '?rescan=' + rescan.id, beta);
+  const lockedRescan = await verifyRescan();
+  assert.equal(lockedRescan.status, 403);
+  assert.equal((await lockedRescan.json()).previewUrl, '/v1/reports/' + rescan.id + '/preview');
+  assert.equal(await store.grantReportAccess(rescan.id), true);
+  const verification = await verifyRescan();
+  assert.equal(verification.status, 200);
+  const { baselineReportId, rescanReportId, regressions } = await verification.json();
+  assert.equal(baselineReportId, b.id);
+  assert.equal(rescanReportId, rescan.id);
+  assert.deepEqual(regressions, []);
   assert.equal((await request(betaReport, alpha)).status, 404);
   assert.equal((await request(alphaReport, alpha)).status, 403);
   await assert.rejects(store.read(b.id), { code: 'ENOENT' });

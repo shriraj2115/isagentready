@@ -94,9 +94,9 @@ test('scans a controlled HTTP fixture, saves the report and renders its provenan
   assert.match(view.stdout, /<li>Passed: 1<\/li>/);
   assert.match(view.stdout, /<li>Failed: 4<\/li>/);
   assert.match(view.stdout, /<li>Not applicable: 1<\/li>/);
-  assert.match(view.stdout, /<h2>document-language<\/h2><p>fail/);
-  assert.match(view.stdout, /<h2>document-title<\/h2><p>pass/);
-  assert.match(view.stdout, /<h2>canonical-declaration<\/h2><p>not-applicable/);
+  assert.match(view.stdout, /data-status="fail"><details open>\s*<summary><span class="finding-status">Needs a fix<\/span> document-language<\/summary>/);
+  assert.match(view.stdout, /data-status="pass"><details>\s*<summary><span class="finding-status">Passed<\/span> document-title<\/summary>/);
+  assert.match(view.stdout, /data-status="not-applicable"><details>\s*<summary><span class="finding-status">Not applicable<\/span> canonical-declaration<\/summary>/);
   assert.match(view.stdout, /Observation: missing-or-empty/);
   assert.match(view.stdout, /Observation: invalid-json/);
   assert.doesNotMatch(view.stdout, /Fixture title/);

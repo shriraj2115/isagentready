@@ -1,7 +1,9 @@
-import { verificationStep } from './finding-guidance.js';
+import { findingRationale, verificationStep } from './finding-guidance.js';
 import { assessStaticFindings } from './static-assessment.js';
-import { escapeHtml, reportPage } from './report-html.js';
+import { escapeHtml, reportCopyButton, reportFilters, reportPage } from './report-html.js';
 import { summarizeFindings } from './finding-summary.js';
+
+const statusLabels = { pass: 'Passed', fail: 'Needs a fix', 'not-applicable': 'Not applicable' };
 
 const blockerLabels = {
   'unsupported-version': 'Unsupported rule version',
@@ -10,7 +12,7 @@ const blockerLabels = {
   'unevaluated-status': 'Rule has no usable result',
 };
 
-export function renderReport(report, { downloadUrl } = {}) {
+export function renderReport(report, { reportId, downloadUrl, worklistUrl, worklistCsvUrl, repairHandoffUrl, htmlDownloadUrl, sampleComparisonUrl } = {}) {
   const scopes = new Map([
     ['offline-static-html', 'Local HTML file'],
     ['single-http-document', 'Single HTTP document'],
@@ -30,9 +32,20 @@ export function renderReport(report, { downloadUrl } = {}) {
     }
     const step = finding.status === 'fail'
       ? finding.verification ?? verificationStep(finding) : undefined;
+    const rationale = findingRationale(finding);
+    const context = rationale ? `<p><strong>Why this matters</strong> ${escapeHtml(rationale)}</p>` : '';
     const guidance = step ? `<p><strong>Suggested fix</strong> ${remediation}</p>
 <p><strong>Verify after the fix</strong> ${escapeHtml(step)}</p>` : `<p>${remediation}</p>`;
-    return `<article><h2>${id}</h2><p>${status} · <code>${locator}</code></p>${detail}${guidance}</article>`;
+    const evidenceText = [finding.id, 'Evidence location: ' + finding.evidence.locator,
+      ...(observation ? ['Observation: ' + observation] : [])].join('\n');
+    const repairText = [evidenceText, ...(rationale ? ['Why this matters: ' + rationale] : []),
+      'Suggested fix: ' + finding.remediation, ...(step ? ['Acceptance check: ' + step] : [])].join('\n');
+    return `<article data-status="${status}"><details${finding.status === 'fail' ? ' open' : ''}>
+<summary><span class="finding-status">${statusLabels[finding.status]}</span> ${id}</summary>
+<p>Evidence location <code>${locator}</code></p>${detail}${context}${guidance}
+<div class="copy-actions">${reportCopyButton('Copy evidence', evidenceText)}
+${finding.status === 'fail' ? reportCopyButton('Copy repair brief', repairText) : ''}</div>
+</details></article>`;
   });
   const counts = summarizeFindings(report.findings);
   const assessment = report.assessment?.methodology === 'static-foundation-v1'
@@ -42,21 +55,47 @@ export function renderReport(report, { downloadUrl } = {}) {
     `<li><code>${escapeHtml(id)}</code> · ${blockerLabels[reason]}</li>`);
   const withheld = blockers ? `<p>Scoring requires usable evidence for every applicable rule.</p>
 <ul aria-label="Reasons the score was withheld">${blockers.join('')}</ul>` : '';
-  const assessmentSection = assessment ? `<section aria-labelledby="assessment">
+  const assessmentSection = assessment ? `<section class="panel" aria-labelledby="assessment">
 <h2 id="assessment">Provisional static foundation assessment</h2>
 <p>Score: ${score} · Coverage: ${assessment.coveragePercent}%</p>
 ${withheld}
 <p>Based on six static HTML checks. Rendered behavior and agent tasks are outside this scope.</p>
 </section>` : '';
-  return reportPage('IsAgentReady report', `<h1>IsAgentReady report</h1>
-${downloadUrl ? `<p><a href="${escapeHtml(downloadUrl)}">Download JSON report</a></p>` : ''}
+  const filters = Object.entries(statusLabels).filter(([status]) => counts[status]);
+  const downloads = htmlDownloadUrl || downloadUrl || repairHandoffUrl || worklistCsvUrl || worklistUrl;
+  return reportPage('IsAgentReady report', `<header class="report-header">
+<p class="report-brand">IsAgentReady</p><h1>${sampleComparisonUrl ? 'Sample readiness report' : 'Readiness report'}</h1>
 <p>${report.controlledFixture === true ? 'Controlled HTTP fixture' : scopes.get(report.scope)} · ${findings.length} findings</p>
+</header>
 ${assessmentSection}
+${sampleComparisonUrl ? `<section class="panel" aria-labelledby="sample-rescan">
+<h2 id="sample-rescan">See what the rescan verified</h2>
+<p>This sample uses two versions of a controlled page.</p>
+<a href="${escapeHtml(sampleComparisonUrl)}">View before-and-after results</a>
+</section>` : ''}
+${downloads ? `<details class="panel report-downloads"><summary>Report downloads</summary>
+${htmlDownloadUrl ? `<p><a href="${escapeHtml(htmlDownloadUrl)}">Download report (HTML)</a></p>` : ''}
+${downloadUrl ? `<p><a href="${escapeHtml(downloadUrl)}">Download JSON report</a></p>` : ''}
+${repairHandoffUrl ? `<p><a href="${escapeHtml(repairHandoffUrl)}">Download agent repair handoff (JSON)</a></p>` : ''}
+${worklistCsvUrl ? `<p><a href="${escapeHtml(worklistCsvUrl)}">Download remediation worklist (CSV)</a></p>` : ''}
+${worklistUrl ? `<p><a href="${escapeHtml(worklistUrl)}">Download remediation worklist</a></p>` : ''}
+</details>` : ''}
+<section class="finding-browser" aria-labelledby="findings"><h2 id="findings">Findings</h2>
+<div class="copy-actions">${reportCopyButton('Copy report summary', [
+  'IsAgentReady readiness report',
+  ...(reportId ? ['Report ID: ' + reportId] : []),
+  'Scope: static HTML checks on one document.',
+  ...(assessment ? ['Provisional score: ' + score, 'Coverage: ' + assessment.coveragePercent + '%'] : []),
+  'Passed: ' + counts.pass, 'Failed: ' + counts.fail, 'Not applicable: ' + counts['not-applicable'],
+].join('\n'))}</div>
 <ul aria-label="Finding summary">
 <li>Passed: ${counts['pass']}</li>
 <li>Failed: ${counts['fail']}</li>
 <li>Not applicable: ${counts['not-applicable']}</li>
 </ul>
+${reportFilters('Filter findings', filters)}
 ${findings.join('\n')}
-`);
+</section>
+${reportId ? `<p>Report ID <code>${escapeHtml(reportId)}</code></p>` : ''}
+`, { copyControls: true });
 }

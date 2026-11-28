@@ -72,6 +72,19 @@ export async function postgresReportStore(connectionString, { maxPending = 100, 
       );
       return rows;
     },
+    async previousReportId(id) {
+      const { rows } = await pool.query(`
+        SELECT earlier.id
+        FROM scanner_reports AS current
+        JOIN scanner_reports AS earlier ON
+          earlier.saved_at < current.saved_at OR
+          (earlier.saved_at = current.saved_at AND earlier.id > current.id)
+        WHERE current.id = $1 AND current.workspace_id = '' AND earlier.workspace_id = ''
+        ORDER BY earlier.saved_at DESC, earlier.id
+        LIMIT 1
+      `, [id]);
+      return rows[0]?.id;
+    },
     read: (id, workspace = '') => readReport(id, workspace, false),
     readEntitled: (id, workspace = '') => readReport(id, workspace, true),
     async grantReportAccess(id) {

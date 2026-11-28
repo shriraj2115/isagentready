@@ -132,8 +132,14 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, 
     },
     async claim() {
       await workerPool.query(`
-        UPDATE fixture_scan_jobs SET state = 'failed', error_code = 'retry-limit', lease_id = NULL, lease_until = NULL
-        WHERE state = 'running' AND attempts >= 3 AND lease_until <= clock_timestamp()
+        WITH expired AS (
+          SELECT id FROM fixture_scan_jobs
+          WHERE state = 'running' AND attempts >= 3 AND lease_until <= clock_timestamp()
+          FOR UPDATE SKIP LOCKED
+        )
+        UPDATE fixture_scan_jobs AS job
+        SET state = 'failed', error_code = 'retry-limit', lease_id = NULL, lease_until = NULL
+        FROM expired WHERE job.id = expired.id
       `);
       const { rows } = await workerPool.query(`
         WITH next_job AS (

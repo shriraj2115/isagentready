@@ -302,3 +302,21 @@ interval. These measurements describe a finite loopback burst with an
 in-process worker. The separate Docker integration covers the isolated
 worker. Production gateway, multi-host and sustained load measurements
 still require a representative environment.
+
+### Agency report access
+
+The single-operator browser workflow offers standalone HTML reports,
+remediation worklists, agent repair handoffs, and before-and-after
+verification exports. When report entitlements are enabled, each
+full report export checks its report grant. Comparison and verification
+exports require grants for both reports. Workspace-token mode continues
+to expose the workspace-scoped REST API. The bundled browser sample
+uses synthetic fixtures and does not read saved reports.
+
+Workspace integrations can request `GET /v1/reports/{id}/repair` for the
+versioned handoff and `GET /v1/reports/{id}/verification?rescan={id}`
+for the outcome against a selected rescan. Analytics and agent clients
+use the same workspace bearer token as normal report reads. The
+verification endpoint requires distinct IDs and full access to both
+reports. A locked report yields 403 with its preview URL. Reports
+owned by another workspace yield 404. Supply a rescan of the same page.
