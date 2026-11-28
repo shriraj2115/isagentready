@@ -577,6 +577,22 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   assert.equal(baselineReportId, b.id);
   assert.equal(rescanReportId, rescan.id);
   assert.deepEqual(regressions, []);
+
+  const historyPath = '/v1/scans';
+  assert.equal((await request(historyPath, undefined)).status, 401);
+  assert.equal((await request(historyPath, operator)).status, 401);
+  const response = await request(historyPath, beta, { headers: { 'x-workspace-id': 'alpha' } });
+  assert.equal(response.status, 200);
+  const { scans } = await response.json();
+  assert.deepEqual(scans.map(({ id, state }) => [id, state]), [
+    [rescan.id, 'completed'], [cancelled.id, 'cancelled'], [b.id, 'completed'],
+  ]);
+  assert.equal(scans[0].reportUrl, '/v1/reports/' + rescan.id);
+  assert.equal(scans[1].reportUrl, undefined);
+  assert.match(scans[0].createdAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.deepEqual(Object.keys(scans[0]).sort(), ['createdAt', 'id', 'reportUrl', 'state']);
+  const alphaHistory = await (await request(historyPath, alpha)).json();
+  assert.deepEqual(alphaHistory.scans.map(({ id }) => id), [a.id]);
   assert.equal((await request(betaReport, alpha)).status, 404);
   assert.equal((await request(alphaReport, alpha)).status, 403);
   await assert.rejects(store.read(b.id), { code: 'ENOENT' });

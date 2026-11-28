@@ -1201,3 +1201,11 @@ same month bounds as quota admission and are scoped by the bearer
 token. Tests verified required authentication, read-only behavior,
 workspace-specific counts, unlimited workspaces and month rollover.
 All 101 tests and PostgreSQL backup and restore passed.
+
+## Recover recent workspace scans
+
+Workspace clients can list their 20 most recent scans with timestamps,
+states and report URLs for completed scans. The API selects the
+workspace from its bearer token. Tests verified ordering, status
+details, token requirements and cross-workspace isolation. All 101
+tests and PostgreSQL backup and restore passed.

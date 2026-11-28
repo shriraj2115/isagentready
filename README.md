@@ -74,6 +74,7 @@ Workspace mode serves the REST API with operator-managed bearer tokens. The loca
 | Action | Endpoint |
 | --- | --- |
 | Submit the configured fixture with an `Idempotency-Key` | `POST /v1/scans` |
+| List the workspace’s 20 most recent scans | `GET /v1/scans` |
 | Poll or cancel an active scan | `GET /v1/scans/{id}` or `DELETE /v1/scans/{id}` |
 | View a preview or a granted full report | `GET /v1/reports/{id}/preview` or `GET /v1/reports/{id}` |
 | Read the agent repair handoff | `GET /v1/reports/{id}/repair` |

@@ -163,10 +163,10 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, 
         client.release();
       }
     },
-    async list() {
+    async list(workspace = '') {
       const { rows } = await pool.query(
-        `SELECT id, state, created_at FROM fixture_scan_jobs
-         WHERE workspace_id = '' ORDER BY created_at DESC, id LIMIT 20`,
+        `SELECT id, state, created_at, error_code FROM fixture_scan_jobs
+         WHERE workspace_id = $1 ORDER BY created_at DESC, id LIMIT 20`, [workspace],
       );
       return rows;
     },

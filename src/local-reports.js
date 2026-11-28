@@ -90,6 +90,14 @@ function renderJob(job, preview, previousReportId) {
   { formAction: "'self'" });
 }
 
+function scanResponse(job) {
+  return {
+    id: job.id, state: job.state,
+    ...(job.state === 'completed' && { reportUrl: '/v1/reports/' + job.id }),
+    ...(job.error_code && { error: job.error_code }),
+  };
+}
+
 function repairVerificationResult(before, after, beforeId, afterId) {
   const handoff = reportRepairHandoff(before, beforeId);
   return { ...verifyRepairHandoff(handoff, before, after), rescanReportId: afterId };
@@ -219,6 +227,10 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
 
     if (store.jobs && (request.url === '/v1/scans' || request.url.startsWith('/v1/scans/'))) {
       try {
+        if (request.url === '/v1/scans' && request.method === 'GET' && workspace) {
+          const scans = await store.jobs.list(workspace);
+          return json(200, { scans: scans.map((scan) => ({ ...scanResponse(scan), createdAt: scan.created_at })) });
+        }
         let job;
         if (request.url === '/v1/scans' && request.method === 'POST') {
           if ((request.headers.origin && request.headers.origin !== `http://${host}`) ||
@@ -251,11 +263,7 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
           if (id) job = await store.jobs.status(id, workspace);
         }
         if (!job) return json(404, { error: 'not-found' });
-        return json(request.method === 'POST' ? 202 : 200, {
-          id: job.id, state: job.state,
-          ...(job.state === 'completed' && { reportUrl: '/v1/reports/' + job.id }),
-          ...(job.error_code && { error: job.error_code }),
-        });
+        return json(request.method === 'POST' ? 202 : 200, scanResponse(job));
       } catch (error) {
         if (error.code === 'WORKSPACE_MONTHLY_QUOTA') {
           return json(429, { error: 'workspace-monthly-scan-quota', resetsAt: error.resetsAt });

@@ -360,3 +360,8 @@ workspace's monthly usage. The response contains `used`, `limit`,
 month boundaries. Workspaces with no configured quota return null
 for `limit` and `remaining`. The API derives workspace identity from
 the bearer token.
+
+Use `GET /v1/scans` with a workspace bearer token to recover recent job
+IDs. The API returns up to 20 scans in newest-first order, with their
+creation times, states, and full-report URLs for completed scans.
+Following a report URL still requires the existing access grant.
