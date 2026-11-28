@@ -593,6 +593,24 @@ test('workspace credentials isolate idempotency, scan writes and report access',
   assert.deepEqual(Object.keys(scans[0]).sort(), ['createdAt', 'id', 'reportUrl', 'state']);
   const alphaHistory = await (await request(historyPath, alpha)).json();
   assert.deepEqual(alphaHistory.scans.map(({ id }) => id), [a.id]);
+  assert.equal((await request(historyPath + '?before=invalid', beta)).status, 400);
+  assert.deepEqual(await (await request(historyPath + '?before=' + a.id, beta)).json(), { scans: [] });
+  const { default: pg } = await import('pg');
+  const historyDb = new pg.Client({ connectionString: connection });
+  await historyDb.connect();
+  t.after(() => historyDb.end());
+  const { rows: older } = await historyDb.query(`
+    INSERT INTO fixture_scan_jobs (id, workspace_id, request_key, fixture_sha256, state, created_at)
+    SELECT gen_random_uuid(), 'beta', 'history-' || sequence, repeat('0', 64), 'cancelled', now() - interval '1 day'
+    FROM generate_series(1, 22) AS sequence RETURNING id
+  `);
+  const firstPage = await (await request(historyPath, beta)).json();
+  assert.equal(firstPage.scans.length, 20);
+  assert.equal(firstPage.nextCursor, firstPage.scans[19].id);
+  const secondPage = await (await request(historyPath + '?before=' + firstPage.nextCursor, beta)).json();
+  assert.equal(secondPage.nextCursor, undefined);
+  assert.deepEqual([...firstPage.scans, ...secondPage.scans].map(({ id }) => id),
+    [rescan.id, cancelled.id, b.id, ...older.map(({ id }) => id).sort()]);
   assert.equal((await request(betaReport, alpha)).status, 404);
   assert.equal((await request(alphaReport, alpha)).status, 403);
   await assert.rejects(store.read(b.id), { code: 'ENOENT' });

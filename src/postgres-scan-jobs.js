@@ -163,11 +163,22 @@ export function postgresScanJobs({ pool, admissionPool, workerPool, maxPending, 
         client.release();
       }
     },
-    async list(workspace = '') {
-      const { rows } = await pool.query(
-        `SELECT id, state, created_at, error_code FROM fixture_scan_jobs
-         WHERE workspace_id = $1 ORDER BY created_at DESC, id LIMIT 20`, [workspace],
-      );
+    async list(workspace = '', { before = null, limit = 20 } = {}) {
+      const { rows } = await pool.query(`
+        WITH cursor AS (
+          SELECT created_at, id FROM fixture_scan_jobs
+          WHERE workspace_id = $1 AND id = $2::uuid
+        )
+        SELECT job.id, job.state, job.created_at, job.error_code
+        FROM fixture_scan_jobs AS job
+        WHERE job.workspace_id = $1 AND ($2::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM cursor
+          WHERE job.created_at < cursor.created_at
+            OR (job.created_at = cursor.created_at AND job.id > cursor.id)
+        ))
+        ORDER BY job.created_at DESC, job.id
+        LIMIT $3
+      `, [workspace, before, limit]);
       return rows;
     },
     async status(id, workspace = '') {

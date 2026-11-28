@@ -1209,3 +1209,11 @@ states and report URLs for completed scans. The API selects the
 workspace from its bearer token. Tests verified ordering, status
 details, token requirements and cross-workspace isolation. All 101
 tests and PostgreSQL backup and restore passed.
+
+## Browse older workspace scans
+
+Workspace history now returns up to 20 scans per page and a cursor
+when more results are available. The cursor is resolved inside the
+authenticated workspace. Tests covered same-timestamp ordering across
+page boundaries, malformed cursors and cursors from another workspace.
+All 101 tests and PostgreSQL backup and restore passed.

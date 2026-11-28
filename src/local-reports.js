@@ -225,12 +225,26 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
       }
     }
 
+    if (workspace && request.method === 'GET' &&
+        (request.url === '/v1/scans' || request.url.startsWith('/v1/scans?'))) {
+      const query = new URLSearchParams(request.url.slice('/v1/scans'.length));
+      const before = query.get('before');
+      if (query.size && (query.size !== 1 || !reportFile.test(before + '.json'))) {
+        return json(400, { error: 'invalid-scan-cursor' });
+      }
+      try {
+        const scans = await store.jobs.list(workspace, { before, limit: 21 });
+        return json(200, {
+          scans: scans.slice(0, 20).map((scan) => ({ ...scanResponse(scan), createdAt: scan.created_at })),
+          ...(scans.length > 20 && { nextCursor: scans[19].id }),
+        });
+      } catch {
+        return json(503, { error: 'scan-history-unavailable' });
+      }
+    }
+
     if (store.jobs && (request.url === '/v1/scans' || request.url.startsWith('/v1/scans/'))) {
       try {
-        if (request.url === '/v1/scans' && request.method === 'GET' && workspace) {
-          const scans = await store.jobs.list(workspace);
-          return json(200, { scans: scans.map((scan) => ({ ...scanResponse(scan), createdAt: scan.created_at })) });
-        }
         let job;
         if (request.url === '/v1/scans' && request.method === 'POST') {
           if ((request.headers.origin && request.headers.origin !== `http://${host}`) ||

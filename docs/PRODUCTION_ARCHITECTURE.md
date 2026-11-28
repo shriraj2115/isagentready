@@ -364,4 +364,7 @@ the bearer token.
 Use `GET /v1/scans` with a workspace bearer token to recover recent job
 IDs. The API returns up to 20 scans in newest-first order, with their
 creation times, states, and full-report URLs for completed scans.
-Following a report URL still requires the existing access grant.
+Following a report URL still requires the existing access grant. When
+more scans are available, pass the returned `nextCursor` as
+`GET /v1/scans?before={nextCursor}`. A cursor from another workspace
+produces an empty page, matching the response for an unknown cursor.
