@@ -117,3 +117,11 @@ Export a HAR from a browser recording of one authorized staging journey in a cle
 ## License status
 
 IsAgentReady is currently unlicensed. The owner has reserved the decision to grant a project license for a later release. Third-party dependencies retain their own licenses.
+
+### Repository readiness
+
+Select **Assess a repository** in the local scanner. Enter a public GitHub repository URL to review six file-presence signals at one revision, or paste a Git tree inventory for offline use. To inspect a full external assessment, select **Ambient Code AgentReady JSON** and paste a version 1.0.0 report. The displayed external score comes from that report.
+
+### Authorized multi-site outcome import
+
+An operator with separate training permission for each website can run `node src/import-site-outcomes.js reviewed-sites.json dataset.json`, then `node src/train-remediation.js dataset.json candidate.json`. Keep inputs and artifacts outside the public checkout. Provide a top-level `sites` array. Each site needs a pseudonymous `id`, a shared `templateGroup` for related sites, a `split` of train or holdout, `trainingAuthorized: true`, a private permission record identifier in `permissionRecord`, and an `outcomes` array. Each reviewed outcome supplies id, ruleId, ruleVersion and a boolean improved. Operators must verify permission records and measured outcomes before import.

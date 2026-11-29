@@ -1282,3 +1282,6 @@ Added a local workspace form for Git inventories and imported Ambient Code Agent
 
 ### Public GitHub repository inventory
 The local repository form accepts public GitHub repository URLs and reads bounded GitHub API revision and tree metadata. The report identifies the assessed revision. Three repository tests passed, including a mocked API response, host restriction and truncated-tree rejection. Lint passed.
+
+### Authorized multi-site import
+Added an operator import for permission-referenced site outcomes. The import test used synthetic inputs and exercised candidate construction, permission rejection, field minimization and template-group separation. Default suite passed 98 tests with 16 environment-dependent skips. Lint passed.
