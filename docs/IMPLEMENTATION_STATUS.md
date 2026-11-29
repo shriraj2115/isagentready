@@ -1276,3 +1276,6 @@ Documented the independent egress boundary, sandbox requirements and planned off
 
 ### CI lint and final scanner verification
 Pinned ESLint 10.16.0 and enabled four correctness rules on source and tests. A clean install and npm run lint passed without source rewrites. npm audit --audit-level=high reported zero vulnerabilities. Both generated regression reports matched their baselines byte-for-byte. All five benchmark suites passed. The network-isolated Docker fixture check passed. PostgreSQL coverage passed all 110 tests with 97.69% lines, 92.48% branches and 97.03% functions. Backup and restore verification passed.
+
+### Repository assessment workspace
+Added a local workspace form for Git inventories and imported Ambient Code AgentReady 1.0.0 assessment JSON. File-presence results and imported ratings have separate labels. Lint and two repository assessment tests passed.

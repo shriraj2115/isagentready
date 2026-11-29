@@ -1,3 +1,4 @@
+import { repositoryForm, repositoryResult } from './repository-review.js';
 import { copyScriptPolicy } from './report-copy.js';
 import { sampleReportResponse } from './sample-report.js';
 import { verifyRepairHandoff } from './repair-verification.js';
@@ -41,6 +42,7 @@ ${jobItems.length ? `<ul class="history">${jobItems.join('')}</ul>` : '<p>No sca
 <div class="radar" aria-hidden="true"><span></span></div>
 </header><div class="layout">
 ${jobHistory}<section class="panel" aria-labelledby="history"><h2 id="history">Recent reports</h2>${history}${compareForm}</section>
+<section class="panel"><h2>Repository readiness</h2><p>Review the signals available to a coding agent working in a Git repository.</p><a href="/repository">Assess a repository</a></section>
 <section class="panel repair-card"><h2>Repair verification</h2><p>Inspect a sample repair, compare both scans, and see which fixes passed verification.</p><a href="/sample/comparison">Explore the comparison <span aria-hidden="true">↗</span></a></section></div>`,
   { formAction: "'self'" });
 }
@@ -337,6 +339,24 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
     }
 
     try {
+      if (request.url === '/repository' && request.method === 'GET') return send(200, repositoryForm(), 'text/html');
+      if (request.url === '/repository' && request.method === 'POST') {
+        if (request.headers.origin !== `http://${host}`) return send(403, 'Request origin denied.');
+        if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return send(415, 'Expected form data.');
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of request) {
+          size += chunk.length;
+          if (size > 1024 * 1024) return send(413, 'Repository input exceeds 1 MiB.');
+          chunks.push(chunk);
+        }
+        const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+        try {
+          return send(200, repositoryResult(form.get('mode'), form.get('input')), 'text/html');
+        } catch {
+          return send(400, 'Invalid repository inventory or unsupported assessment JSON.');
+        }
+      }
       if (request.method === 'GET' && request.url.startsWith('/sample')) {
         const sample = await sampleReportResponse(request.url);
         if (sample) return send(200, sample.content, sample.type);
