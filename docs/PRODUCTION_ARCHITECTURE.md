@@ -368,3 +368,17 @@ Following a report URL still requires the existing access grant. When
 more scans are available, pass the returned `nextCursor` as
 `GET /v1/scans?before={nextCursor}`. A cursor from another workspace
 produces an empty page, matching the response for an unknown cursor.
+
+## Product architecture review — website and repository assessments
+
+An agency workspace should contain client projects. Each project can have website targets and repository targets. A report belongs to a specific target and assessment run. The agency workflow is to select a client, assess a target, inspect evidence, hand off a repair and compare a compatible rescan. Choose applicable journeys per target (for example booking for a clinic or pricing for a store). Display untested journeys as untested.
+
+| Boundary | Current implementation | Next acceptance criterion |
+| --- | --- | --- |
+| Workspace and client | Workspace credentials, owned fixture jobs, private reports and usage controls exist. Client projects and interactive sign-in are proposed. | Two clients can use the same target URL with separate history and grants. Cross-workspace list, read, export and retry tests pass. |
+| Acquisition | Fixture jobs are durable. GitHub inventory lookup runs synchronously in the local UI. Imports supply evidence from outside the scanner. | Submit a repository assessment through a workspace job. Bind the revision and source to the result, honor cancellation and retries, and surface provider throttling as retryable. |
+| Reporting | Website runs produce versioned structured reports. Repository observations and external scores have distinct meanings. | HTML and machine-readable exports consume the same recorded observations. Compare only matching target, measurement method, version and scope. Retain imported provenance. |
+| Browser journeys | Controlled replay covers selected tasks. Public capture has its own isolation gate. | On authorized staging, confirm a goal against an independent expected outcome. Record incomplete steps and provider errors before offering an overall journey verdict. |
+| Operations | Queue admission, restore checks and local benchmarks exist. | Exercise concurrent tenants and worker restarts. Measure queue delay, run duration, provider errors and cost per completed journey by assessment type. Validate deletion across retained artifacts and exports. |
+
+Keep one web/API application with PostgreSQL as the system of record. Scale worker pools independently for metadata, static documents and authorized browser work as measured demand requires. Place credentials and target ownership checks at the workspace boundary. Restrict evidence access with the report grant. Training permission is a separate purpose-specific decision. Roll out the first durable repository run behind the existing workspace authentication before adding further assessment types. Historical website records retain their existing report and score versions.
