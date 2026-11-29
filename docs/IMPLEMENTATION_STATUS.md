@@ -1279,3 +1279,6 @@ Pinned ESLint 10.16.0 and enabled four correctness rules on source and tests. A 
 
 ### Repository assessment workspace
 Added a local workspace form for Git inventories and imported Ambient Code AgentReady 1.0.0 assessment JSON. File-presence results and imported ratings have separate labels. Lint and two repository assessment tests passed.
+
+### Public GitHub repository inventory
+The local repository form accepts public GitHub repository URLs and reads bounded GitHub API revision and tree metadata. The report identifies the assessed revision. Three repository tests passed, including a mocked API response, host restriction and truncated-tree rejection. Lint passed.

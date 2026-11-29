@@ -12,20 +12,20 @@ const signals = [
 export function repositoryForm() {
   return reportPage('Repository assessment', `<header class="report-header"><p class="report-brand">IsAgentReady</p><h1>Repository assessment</h1>
 <p>Assess a Git file inventory or explore an existing Ambient Code assessment.</p></header>
-<section class="panel"><form method="post"><label>Assessment source<select name="mode"><option value="inventory">Git file inventory</option>
+<section class="panel"><form method="post"><label>Assessment source<select name="mode"><option value="github">Public GitHub repository URL</option><option value="inventory">Git file inventory</option>
 <option value="ambient">Ambient Code AgentReady JSON</option></select></label>
-<label>Paste the output of <code>git ls-tree -r --name-only HEAD</code> or the exported assessment JSON
+<label>Enter a GitHub repository URL, the output of <code>git ls-tree -r --name-only HEAD</code> or the exported assessment JSON
 <textarea name="input" rows="10" required style="display:block;width:100%"></textarea></label><button>Review repository</button></form></section>`, { formAction: "'self'" });
 }
 
-export function repositoryResult(mode, input) {
+export function repositoryResult(mode, input, revision) {
   if (!input?.trim()) throw new Error('Missing input');
   let subtitle, cards;
   if (mode === 'inventory') {
     const paths = input.trim().split(/\r?\n/);
     if (paths.some(path => !path || path.startsWith('/') || path.includes('\0'))) throw new Error('Invalid paths');
     const checks = signals.map(([name, pattern, guidance]) => ({ name, path: paths.find(path => pattern.test(path)), guidance }));
-    subtitle = `File presence v1 · ${checks.filter(check => check.path).length} of ${checks.length} repository signals found. File contents and test execution are unverified.`;
+    subtitle = `${revision ? escapeHtml(revision) + ' · ' : ''}File presence v1 · ${checks.filter(check => check.path).length} of ${checks.length} repository signals found. File contents and test execution are unverified.`;
     cards = checks.map(check => `<article><h2>${check.name}</h2><p>${check.path ? 'Observed · <code>' + escapeHtml(check.path) + '</code>' : 'No matching path · ' + check.guidance}</p></article>`);
   } else if (mode === 'ambient') {
     const data = JSON.parse(input);

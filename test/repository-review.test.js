@@ -15,3 +15,20 @@ test('upstream scores and findings are attributed to the imported report', () =>
   assert.match(html, /&lt;missing&gt;/);
   assert.throws(() => repositoryResult('ambient', '{}'));
 });
+
+test('GitHub review uses immutable tree IDs and rejects partial inventories and arbitrary hosts', async () => {
+  const { githubInventory } = await import('../src/github-tree.js');
+  const sha = 'a'.repeat(40);
+  const urls = [];
+  let truncated = false;
+  const request = async url => {
+    urls.push(url);
+    return Response.json(url.includes('/commits?') ? [{ sha, commit: { tree: { sha } } }] :
+      { truncated, tree: [{ type: 'blob', mode: '100644', path: 'README.md' }] });
+  };
+  assert.deepEqual(await githubInventory('https://github.com/demo/sample', request), { inventory: 'README.md', revision: sha });
+  assert.match(urls[1], new RegExp('/git/trees/' + sha));
+  truncated = true;
+  await assert.rejects(githubInventory('https://github.com/demo/sample', request), /Incomplete/);
+  await assert.rejects(githubInventory('https://other.example/demo/sample', request), /github.com/);
+});

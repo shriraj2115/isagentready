@@ -1,3 +1,4 @@
+import { githubInventory } from './github-tree.js';
 import { repositoryForm, repositoryResult } from './repository-review.js';
 import { copyScriptPolicy } from './report-copy.js';
 import { sampleReportResponse } from './sample-report.js';
@@ -352,9 +353,13 @@ export function createLocalReportServer({ fixture, directory, store = filesystem
         }
         const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
         try {
+          if (form.get('mode') === 'github') {
+            const { inventory, revision } = await githubInventory(form.get('input'));
+            return send(200, repositoryResult('inventory', inventory, revision), 'text/html');
+          }
           return send(200, repositoryResult(form.get('mode'), form.get('input')), 'text/html');
         } catch {
-          return send(400, 'Invalid repository inventory or unsupported assessment JSON.');
+          return send(400, 'Repository review unavailable. Check the input, GitHub availability, or use a local inventory.');
         }
       }
       if (request.method === 'GET' && request.url.startsWith('/sample')) {
